@@ -1,0 +1,206 @@
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  postgres_storage:
+    driver: local
+  n8n_storage:
+    driver: local
+  # nocodb_storage:
+  #   driver: local
+  whisper_cache:
+    driver: local
+  shared-workspace:
+    driver: local
+  ollama_storage:
+    driver: local
+  grafana_storage:
+    driver: local
+
+
+
+services:
+  # SERVICE POSTGRESQL (MULTI-TENANT ENGINE)
+  postgres:
+    # image: postgres:18-alpine
+    image: pgvector/pgvector:pg18-bookworm
+    container_name: app-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # command: ["postgres", "-c", "log_statement=all"] 
+    healthcheck:
+      # !! remove the `-c log_statement=all` in production
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - postgres_storage:/var/lib/postgresql
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M     # PostgreSQL can cache more with headroom
+        reservations:
+          memory: 128M
+    # PORTS ARE NOT EXPOSED TO THE INTERNET FOR SECURITY
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: app-n8n
+    restart: always
+    ports:
+      - "127.0.0.1:5678:5678" # Bound to localhost. Layer Traefik/Nginx over this for HTTPS SSL.
+    environment:
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB}
+      - DB_POSTGRESDB_USER=${POSTGRES_USER}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD}
+      # Security execution tweaks for custom script requirements
+      - N8N_ENFORCE_SETTINGS_FILE_FOR_EVAL=false
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY} # <-- openssl rand -base64 32
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - OLLAMA_HOST=${OLLAMA_HOST}
+      - OLLAMA_MODEL=${OLLAMA_MODEL}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY}
+      - MISTRAL_MODEL=${MISTRAL_MODEL}
+      - MISTRAL_MODEL_LARGE=${MISTRAL_MODEL_LARGE}
+      - MISTRAL_HOST=${MISTRAL_HOST}
+      - MISTRAL_MODEL_SQL=${MISTRAL_MODEL_SQL}
+      - HTTP_API_KEY=${HTTP_API_KEY}
+      - ADMIN_TOKEN=${ADMIN_TOKEN}
+      - N8N_METRICS=true
+      - N8N_METRICS_PREFIX=n8n_
+      - N8N_EXECUTIONS_DATA_SAVE_ON_ERROR=all
+      - N8N_EXECUTIONS_DATA_SAVE_ON_SUCCESS=all
+      - N8N_EXECUTIONS_DATA_PRUNE=true
+      - N8N_EXECUTIONS_DATA_MAX_AGE=168
+
+    volumes:
+      - n8n_storage:/home/node/.n8n
+      # Mount a shared directory if your workflows need to parse local spreadsheets/PDFs
+      - ./shared-workspace:/data
+      # Mount workflow JSON files (read/write so build scripts can output here directly)
+      - ./n8n/workflows:/workflows
+      # Mount workflow build scripts (node build-todo-router.js, etc.)
+      - ./n8n/scripts:/scripts
+      # Mount prompt templates (injected at build time into workflow jsCode)
+      - ./n8n/prompts:/prompts:ro
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 1.2G    # Allows startup spike
+          cpus: '0.8'      # Slightly more CPU for startup
+        reservations:
+          memory: 512M     # Guarantees baseline
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  whisper-asr:
+    image: fedirz/faster-whisper-server:latest-cpu
+    container_name: whisper_api
+    restart: always
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - WHISPER_MODEL=small
+      - WHISPER_LANG=fr # Forces faster execution for French audio messages. Remove for auto-detect.
+    networks:
+      - app-network
+    volumes:
+      - whisper_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================================================
+  # Ollama (model runner endpoint)
+  # ============================================================================
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: app-ollama
+  #   restart: unless-stopped
+  #   ports:
+  #     - "127.0.0.1:11434:11434"  # Only expose locally, n8n connects internally
+  #   volumes:
+  #     - ollama_storage:/root/.ollama
+  #   networks:
+  #     - app-network
+  #   environment:
+  #     - OLLAMA_HOST=0.0.0.0
+  #   command: >
+  #     sh -c "ollama pull qwen2.5:7b && 
+  #           ollama pull mxbai-embed-large && 
+  #           ollama serve"
+
+  # ============================================================================
+  # NOCODB (THE NO-CODE DATA VISUALIZATION DASHBOARD)
+  # ============================================================================
+  # nocodb:
+  #   image: nocodb/nocodb:latest
+  #   container_name: app-nocodb
+  #   restart: always
+  #   ports:
+  #     - "127.0.0.1:8080:8080" # Bound to localhost. Access via your domain proxy.
+  #   environment:
+  #     - NC_DB=pg://postgres:5432?u=postgres_admin&p=MySuperSecurePasswordHere&d=app_workspace
+  #   volumes:
+  #     - nocodb_storage:/usr/app/data
+  #   networks:
+  #     - app-network
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+
+  # ============================================================================
+  # Prometheus (scrapes n8n /metrics)
+  # ============================================================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: app-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - app-network
+
+  # ============================================================================
+  # Grafana (observability dashboards)
+  # ============================================================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: app-grafana
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${ADMIN_TOKEN}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_storage:/var/lib/grafana
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+  

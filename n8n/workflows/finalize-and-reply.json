@@ -1,0 +1,106 @@
+{
+  "id": "f1nAndRep1yCRM7q",
+  "name": "Sub: Finalize & Reply",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "tenant_schema" },
+            { "name": "log_id" },
+            { "name": "action" },
+            { "name": "output" },
+            { "name": "routing_path" },
+            { "name": "chat_id" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f1a2b3c4-0001-4aaa-9aaa-0000000000f1",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.execution_logs\nSET action = $2,\n    summary = $3,\n    routing_path = $4\nWHERE id = $1::uuid\nRETURNING id, $3 AS output;",
+        "options": {
+          "queryReplacement": "={{ [ $json.log_id, $json.action, $json.output, $json.routing_path ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        0
+      ],
+      "id": "f1a2b3c4-0002-4aaa-9aaa-0000000000f2",
+      "name": "SQL: Finalize Execution Log",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Execute Workflow Trigger').first().json.chat_id }}",
+        "text": "={{ ($json.output && $json.output.trim() !== '' && !/^\\s*((Calling|Appel(le|ant)?)\\s+\\w+\\s+with input:|[A-Za-z_]+\\(\\s*[\"'][A-Za-z_]+[\"'])/i.test($json.output)) ? $json.output : \"Désolé, je n'ai pas pu traiter votre demande. Pouvez-vous reformuler ?\" }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "f1a2b3c4-0003-4aaa-9aaa-0000000000f3",
+      "name": "Send a text message",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "credentials": {
+        "telegramApi": {
+          "id": "EH5l7joevsd9xcwW",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Execution Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Finalize Execution Log": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {}
+}

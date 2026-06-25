@@ -1,0 +1,241 @@
+{
+  "id": "dAtAExP0rtCRM7q1",
+  "name": "data-router",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "mode"
+            },
+            {
+              "name": "tenant_schema"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "log_id"
+            },
+            {
+              "name": "processed_text"
+            },
+            {
+              "name": "proposed_params"
+            },
+            {
+              "name": "pending_log_id"
+            },
+            {
+              "name": "callback_query_id"
+            },
+            {
+              "name": "workflow"
+            },
+            {
+              "name": "action"
+            },
+            {
+              "name": "params"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        400
+      ],
+      "id": "7ec0e380-cbae-4ad8-a538-edd219ad91f9",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c5e42364-3896-4ba3-9ce0-44d325ef616e",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "resume_pending",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        620,
+        400
+      ],
+      "id": "91f6c05f-aab4-4fe3-882f-bd9924ead4e7",
+      "name": "IF: Mode Is Resume Pending?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  return [{ json: {\n    output: 'Aucune action en attente de confirmation.',\n    action: 'none', routing_path: 'deterministic',\n    log_id: input.log_id || null, chat_id: input.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        200
+      ],
+      "id": "e805b738-1a98-463d-aaa1-0a84dfd19db6",
+      "name": "Code: Build Resume Stub"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  return [{ json: {\n    action:         input.action        || 'dump',\n    tenant_schema:  input.tenant_schema,\n    chat_id:        input.chat_id,\n    log_id:         input.log_id || null,\n    processed_text: input.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        500
+      ],
+      "id": "c472f71f-0847-437f-9ba2-a22cfb6e7061",
+      "name": "Code: Parse Classification Input"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH daily AS (\n  SELECT\n    (logged_at AT TIME ZONE 'UTC')::date            AS jour,\n    COUNT(*)                                          AS interactions,\n    COUNT(*) FILTER (WHERE routing_path = 'deterministic') AS deterministic,\n    COUNT(*) FILTER (WHERE status = 'pending')        AS en_attente,\n    COUNT(*) FILTER (WHERE status = 'confirmed')      AS confirmes,\n    SUM(COALESCE(prompt_tokens,     0))               AS prompt_tokens,\n    SUM(COALESCE(completion_tokens, 0))               AS completion_tokens,\n    SUM(COALESCE(total_tokens,      0))               AS total_tokens\n  FROM {{ $json.tenant_schema }}.execution_logs\n  WHERE logged_at >= NOW() - INTERVAL '30 days'\n  GROUP BY 1\n  ORDER BY 1 DESC\n)\nSELECT\n  json_agg(daily ORDER BY jour DESC) AS jours,\n  SUM(interactions)                   AS total_interactions,\n  SUM(prompt_tokens)                  AS total_prompt,\n  SUM(completion_tokens)              AS total_completion,\n  SUM(total_tokens)                   AS total_tokens,\n  MIN(jour)                           AS depuis,\n  MAX(jour)                           AS jusqu_au\nFROM daily",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1040,
+        500
+      ],
+      "id": "48e45816-607d-49b3-b8e9-603fa0b663f6",
+      "name": "SQL: Fetch Tenant Data",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev  = $('Code: Parse Classification Input').first().json;\n  const row   = $input.first().json;\n  const jours = row.jours || [];\n\n  const totalInteractions = Number(row.total_interactions || 0);\n  const totalPrompt       = Number(row.total_prompt       || 0);\n  const totalCompletion   = Number(row.total_completion   || 0);\n  const totalTokens       = Number(row.total_tokens       || 0);\n\n  // Mistral small pricing: $0.10/M input, $0.30/M output\n  const costIn  = (totalPrompt     / 1_000_000 * 0.10).toFixed(4);\n  const costOut = (totalCompletion / 1_000_000 * 0.30).toFixed(4);\n  const costTot = (parseFloat(costIn) + parseFloat(costOut)).toFixed(4);\n\n  const fmtDay = d => {\n    const tokens = Number(d.total_tokens || 0);\n    const det    = Number(d.deterministic || 0);\n    return '• ' + d.jour +\n           ' : ' + d.interactions + ' msg' +\n           ' / ' + tokens + ' tokens' +\n           ' / ' + det + ' déterministes';\n  };\n\n  let out = '📊 Rapport IA — 30 derniers jours\\n';\n  out += '(RGPD Art. 15 · ISO 42001)\\n';\n  out += '─'.repeat(36) + '\\n\\n';\n\n  if (totalInteractions === 0) {\n    out += 'Aucune activité sur la période.';\n  } else {\n    out += '📈 Résumé\\n';\n    out += '  Interactions    : ' + totalInteractions + '\\n';\n    out += '  Tokens entrée   : ' + totalPrompt + '\\n';\n    out += '  Tokens sortie   : ' + totalCompletion + '\\n';\n    out += '  Tokens total    : ' + totalTokens + '\\n';\n    out += '  Coût estimé     : ~$' + costTot + ' USD\\n';\n    out += '    (entrée $' + costIn + ' + sortie $' + costOut + ')\\n\\n';\n\n    out += '📅 Par jour\\n';\n    out += jours.map(fmtDay).join('\\n');\n  }\n\n  out += '\\n\\n─'.repeat(36) + '\\n';\n  out += 'Tarifs : Mistral small $0.10/M entrée, $0.30/M sortie.\\n';\n  out += 'NULL tokens = réponse via modèle local (Ollama, non facturé).\\n';\n  out += 'Pour l\\'export complet (contacts, tâches, logs JSON),\\n';\n  out += 'contactez votre administrateur.';\n\n  if (out.length > 3900) {\n    out = out.slice(0, 3900) + '\\n[... tronqué]';\n  }\n\n  return [{ json: {\n    output:        out,\n    action:        'dump',\n    routing_path:  'deterministic',\n    log_id:        prev.log_id || null,\n    chat_id:       prev.chat_id,\n    skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        500
+      ],
+      "id": "26fa9314-1649-4516-8ae4-ec78c7c702e6",
+      "name": "Code: Build Dump Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  return [{ json: {\n    output:        input.output        || '',\n    action:        input.action        || 'dump',\n    routing_path:  input.routing_path  || 'deterministic',\n    log_id:        input.log_id        || null,\n    chat_id:       input.chat_id       || null,\n    skip_finalize: input.skip_finalize || false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        400
+      ],
+      "id": "c41037eb-3a6b-4080-a9f0-079e167b3cfc",
+      "name": "Code: Build Module Result"
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "IF: Mode Is Resume Pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Mode Is Resume Pending?": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Resume Stub",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Parse Classification Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Resume Stub": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Classification Input": {
+      "main": [
+        [
+          {
+            "node": "SQL: Fetch Tenant Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Fetch Tenant Data": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Dump Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Dump Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

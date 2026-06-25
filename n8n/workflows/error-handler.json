@@ -1,0 +1,211 @@
+{
+  "id": "eH4nd1erCRM7x2Qp",
+  "name": "Error Handler: Notify User",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ],
+      "id": "0dda2a69-fd09-4e0f-ab17-a97b0d129e27",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const exec = $json.execution || {};\n  const customData = exec.customData || {};\n  const workflow = $json.workflow || {};\n  const errorObj = exec.error || {};\n\n  const lastNode = errorObj.node?.name || '';\n  const errorMsg = errorObj.message || 'unknown error';\n\n  return [{ json: {\n    chat_id:        customData.chat_id || '',\n    log_id:         customData.log_id || '',\n    tenant_schema:  customData.tenant_schema || '',\n    workflow_name:  workflow.name || '',\n    error_message:  errorMsg,\n    error_node:     lastNode,\n    text: 'Désolé, une erreur interne est survenue lors du traitement de votre message. Merci de réessayer dans quelques instants.',\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        300
+      ],
+      "id": "dd932a89-c063-48ec-9647-2cf69b17e2d1",
+      "name": "Code: Extract Error Context"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dd4f4b5f-3a47-4a43-9139-d50b7e2099dc",
+              "leftValue": "={{ !!$json.log_id && !!$json.tenant_schema }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        540,
+        300
+      ],
+      "id": "49afd1df-e0cd-4bb7-bc47-7b795e28c931",
+      "name": "IF: Has Log ID?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.execution_logs\nSET status = 'error', error_message = $2, error_node = $3, completed_at = NOW()\nWHERE id = $1::uuid",
+        "options": {
+          "queryReplacement": "={{ [$json.log_id, $json.error_message, $json.error_node] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        760,
+        200
+      ],
+      "id": "3bc41878-ba42-4fda-8994-4125fa83412c",
+      "name": "SQL: Log Error",
+      "continueOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b5a4ac7e-ee4a-47cf-b93f-ca264f401f9c",
+              "leftValue": "={{ !!$json.chat_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        760,
+        400
+      ],
+      "id": "34c8a2fc-a556-43d4-ae08-22425f616863",
+      "name": "IF: Has Chat ID?"
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        400
+      ],
+      "id": "baae7530-1d96-457e-8736-a4c8cc510eae",
+      "name": "Send Error Notice",
+      "credentials": {
+        "telegramApi": {
+          "id": "EH5l7joevsd9xcwW",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code: Extract Error Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Extract Error Context": {
+      "main": [
+        [
+          {
+            "node": "IF: Has Log ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Has Log ID?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF: Has Chat ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Log Error": {
+      "main": [
+        [
+          {
+            "node": "IF: Has Chat ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Has Chat ID?": {
+      "main": [
+        [
+          {
+            "node": "Send Error Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

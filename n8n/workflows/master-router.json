@@ -1,0 +1,2075 @@
+{
+  "id": "mAst3rIngestCRM01",
+  "name": "Master: Ingest & Route",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -144,
+        1600
+      ],
+      "id": "3a307fa1-cb3e-4ccf-83c1-0ee32df82a10",
+      "name": "Telegram Trigger",
+      "webhookId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+      "credentials": {
+        "telegramApi": {
+          "id": "EH5l7joevsd9xcwW",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e72fe4b4-d9d0-42fa-b02c-1a42bd2df0a2",
+              "leftValue": "={{ $json.callback_query ? 'callback' : 'message' }}",
+              "rightValue": "callback",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        160,
+        1600
+      ],
+      "id": "c2451ea7-7848-4ab7-bd15-0811c56c3e6c",
+      "name": "IF: Is Callback Query?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.schema_name FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [ $('Telegram Trigger').item.json.message.chat.id.toString() ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        416,
+        1584
+      ],
+      "id": "3086d16b-43d9-43b3-b303-3a0b4236807b",
+      "name": "SQL: Lookup Tenant",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5167ba61-3b5b-4c01-a9ae-588b18eb15ec",
+              "leftValue": "={{ $json.schema_name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        608,
+        1584
+      ],
+      "id": "69103a44-c73c-4ac7-8a90-9bf3fc036600",
+      "name": "IF: Tenant Found?"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "⚠️ Access Denied. Your account is not linked to any active business schema in our global registry. Please contact your system administrator.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1072,
+        1312
+      ],
+      "id": "2a280da7-2769-454d-97f3-ec1622b463f9",
+      "name": "Access Denied Message",
+      "credentials": {
+        "telegramApi": {
+          "id": "EH5l7joevsd9xcwW",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "dbc78921-82b6-4422-a08b-434fad7b4a6f",
+              "leftValue": "={{ $('Telegram Trigger').first().json.message.voice ? 'audio' : 'text' }}",
+              "rightValue": "audio",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        1600
+      ],
+      "id": "dbf66c60-1bc5-4a1e-8603-5ce40a9ddb48",
+      "name": "Is Input Audio?"
+    },
+    {
+      "parameters": {
+        "url": "={{ \"https://api.telegram.org/bot\" + $env.TELEGRAM_BOT_TOKEN + \"/getFile\" }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "file_id",
+              "value": "={{ $('Telegram Trigger').first().json.message.voice.file_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1232,
+        1488
+      ],
+      "id": "7597cdd7-bab5-48dd-936c-b4c54b75f44e",
+      "name": "GET Audio path"
+    },
+    {
+      "parameters": {
+        "url": "={{ \"https://api.telegram.org/file/bot\" + $env.TELEGRAM_BOT_TOKEN + \"/\" + $json.result.file_path }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1408,
+        1488
+      ],
+      "id": "55a0bfc5-cd35-41ac-91d3-20c386857f6b",
+      "name": "Download File"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://whisper_api:8000/v1/audio/transcriptions",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1600,
+        1488
+      ],
+      "id": "0041e3bd-66e6-40b0-92b2-48217047c9e2",
+      "name": "Whisper Transcribe"
+    },
+    {
+      "parameters": {
+        "jsCode": "const triggerItem = $('Telegram Trigger').first().json;\n  const message = triggerItem.message || {};\n  const fromUser = message.from || {};\n  const username = fromUser.username || '';\n  const firstName = fromUser.first_name || '';\n  const lastName = fromUser.last_name || '';\n  const senderName = username ? `@${username}` : [firstName, lastName].filter(Boolean).join(' ') || 'Unknown User';\n  let rawText = '';\n  const currentInput = $input.first().json;\n  if (currentInput.text) rawText = currentInput.text;\n  else if (message.text) rawText = message.text;\n  const chatId = message.chat?.id || null;\n  if (chatId) $execution.customData.set('chat_id', String(chatId));\n  return { json: {\n    tenant_schema: $('SQL: Lookup Tenant').first().json.schema_name,\n    triggered_by: senderName,\n    chat_id: chatId,\n    channel: message.voice ? 'voice' : 'text',\n    processed_text: rawText,\n    meta: { user_id: fromUser.id || null, first_name: firstName, last_name: lastName, language_code: fromUser.language_code || 'en' },\n  } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        1600
+      ],
+      "id": "482ce665-0d10-4563-a5b3-734e27a2f945",
+      "name": "Normalize Input"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH log AS (INSERT INTO {{ $json.tenant_schema }}.execution_logs (triggered_by, channel, raw_input) VALUES ($1, $2, $3) RETURNING id) SELECT log.id, $2::text AS channel, $4::text AS tenant_schema, $5::bigint AS chat_id, $3::text AS processed_text, (SELECT json_agg(r ORDER BY r.workflow_name, r.action) FROM (SELECT workflow_name, action, workflow_id, params_schema, prompt_hint FROM global_registry.module_registry WHERE active = true) r) AS registry FROM log",
+        "options": {
+          "queryReplacement": "={{ [$json.triggered_by, $json.channel, $json.processed_text, $json.tenant_schema, $json.chat_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2192,
+        1600
+      ],
+      "id": "8e9687d5-14e7-4961-b9d3-3bf1a4d37e3b",
+      "name": "SQL: Log & Load Registry",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const PREAMBLE = \"You are a JSON-only intent router for a French CRM assistant.\\nClassify the user message into one of the available module/action combinations below.\\nOutput ONLY a valid JSON object — no markdown, no explanation.\\n\\nOutput format:\\n{\\\"workflow\\\":\\\"<module>\\\",\\\"action\\\":\\\"<action>\\\",\\\"params\\\":{...extracted params...}}\\n\\nIf the user asks what the system can do, what actions are available, or asks for help:\\n{\\\"workflow\\\":\\\"help\\\",\\\"action\\\":\\\"help\\\",\\\"params\\\":{}}\\n\\nIf no module matches:\\n{\\\"workflow\\\":\\\"none\\\",\\\"action\\\":\\\"none\\\",\\\"params\\\":{}}\\n\\nIMPORTANT: distinguish between a COMMAND (\\\"ajoute un email à Marie\\\") and a QUESTION about capabilities (\\\"puis-je ajouter un email ?\\\", \\\"que peux-tu faire ?\\\", \\\"aide\\\"). Questions about what is possible → \\\"help\\\". Actual commands → the matching module/action.\\n\\nToday's date is {{TODAY}}. Use it to resolve relative dates (\\\"demain\\\", \\\"après-demain\\\", \\\"lundi prochain\\\", etc.) into YYYY-MM-DD format.\\n\\nAvailable modules and actions:\\n{{CAPS}}\";\nconst ctx     = $input.first().json;\n  const rows    = ctx.registry || [];\n\n  $execution.customData.set('log_id', ctx.id || '');\n  $execution.customData.set('tenant_schema', ctx.tenant_schema || '');\n\n  const byWorkflow = {};\n  for (const r of rows) {\n    if (!byWorkflow[r.workflow_name]) byWorkflow[r.workflow_name] = [];\n    byWorkflow[r.workflow_name].push(r);\n  }\n\n  let caps = '';\n  for (const [wf, actions] of Object.entries(byWorkflow)) {\n    caps += '\\nModule \"' + wf + '\":\\n';\n    for (const a of actions) {\n      const schema = (typeof a.params_schema === 'string' ? JSON.parse(a.params_schema) : a.params_schema) || {};\n      const fmtParam = f => typeof f === 'string' ? f : (f.name + (f.hint ? ' (' + f.hint + ')' : ''));\n      const req = (schema.required || []).map(fmtParam).join(', ');\n      const opt = (schema.optional || []).map(fmtParam).join(', ');\n      caps += '  action \"' + a.action + '\"';\n      if (req) caps += ' — required: ' + req;\n      if (opt) caps += ' — optional: ' + opt;\n      if (a.prompt_hint) caps += '\\n  (' + a.prompt_hint + ')';\n      caps += '\\n';\n    }\n  }\n\n  const today = new Date().toISOString().slice(0, 10);\n  const systemPrompt = PREAMBLE.replace('{{TODAY}}', today).replace('{{CAPS}}', caps);\n\n  const validWorkflows = [...new Set(rows.map(r => r.workflow_name)), 'help', 'none'];\n\n  return [{ json: {\n    system_prompt:    systemPrompt,\n    user_message:     ctx.processed_text || '',\n    valid_workflows:  validWorkflows,\n    tenant_schema:    ctx.tenant_schema,\n    chat_id:          ctx.chat_id,\n    log_id:           ctx.id,\n    processed_text:   ctx.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2680,
+        1600
+      ],
+      "id": "5a23bee3-b5e3-4028-a17c-5f7b18864284",
+      "name": "Code: Build Classification Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MISTRAL_HOST }}/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.MISTRAL_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.MISTRAL_MODEL, messages: [{ role: \"system\", content: $json.system_prompt }, { role: \"user\", content: $json.user_message }], response_format: { type: \"json_object\" }, temperature: 0 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2920,
+        1600
+      ],
+      "id": "9be7cadd-85e7-4850-9964-b93b6e2d806b",
+      "name": "HTTP: Classify (Mistral)",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8f62bdcc-2b28-4c68-92ea-5ac9320a0f19",
+              "leftValue": "={{ !!$json.choices }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3160,
+        1480
+      ],
+      "id": "9daea8d4-57e0-4bec-8251-029f03a97d1a",
+      "name": "IF: Mistral OK?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen2.5:7b', messages: [{ role: 'system', content: $('Code: Build Classification Prompt').first().json.system_prompt }, { role: 'user', content: $('Code: Build Classification Prompt').first().json.user_message }], response_format: { type: 'json_object' }, temperature: 0 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3160,
+        1720
+      ],
+      "id": "7ea14403-77a2-4dcc-8114-b1141f52225a",
+      "name": "HTTP: Classify (Ollama)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const http     = $input.first().json;\n  const ctx      = $('Code: Build Classification Prompt').first().json;\n  const registry = $('SQL: Log & Load Registry').first().json.registry || [];\n  const validWf  = ctx.valid_workflows || [];\n\n  let parsed;\n  try {\n    parsed = JSON.parse(http.choices[0].message.content);\n  } catch (e) {\n    parsed = { workflow: 'none', action: 'none', params: {} };\n  }\n\n  let workflow = (parsed.workflow || 'none').toLowerCase();\n  const action   = (parsed.action   || 'none').toLowerCase();\n  const params   = parsed.params || {};\n\n  if (!validWf.includes(workflow)) workflow = 'none';\n\n  const reg = registry.find(r => r.workflow_name === workflow && r.action === action);\n\n  // usage is absent on Ollama responses — null signals \"local model, no billing\"\n  const usage = http.usage || null;\n\n  return [{ json: {\n    workflow, action, params,\n    workflow_id:       reg ? reg.workflow_id : null,\n    model_used:        http.model || null,\n    prompt_tokens:     usage ? (usage.prompt_tokens     ?? null) : null,\n    completion_tokens: usage ? (usage.completion_tokens ?? null) : null,\n    total_tokens:      usage ? (usage.total_tokens      ?? null) : null,\n    tenant_schema:     ctx.tenant_schema,\n    chat_id:           ctx.chat_id,\n    log_id:            ctx.log_id,\n    processed_text:    ctx.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3400,
+        1480
+      ],
+      "id": "28821577-3900-44b4-a362-6a1b87755761",
+      "name": "Code: Parse Classification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd AS (\n  UPDATE {{ $json.tenant_schema }}.execution_logs\n  SET router_model      = $2,\n      prompt_tokens     = $3,\n      completion_tokens = $4,\n      total_tokens      = $5\n  WHERE id = $1::uuid\n  RETURNING id\n)\nSELECT\n  upd.id       AS log_id,\n  $6::text     AS workflow_id,\n  $7::text     AS workflow,\n  $8::text     AS action,\n  $9::jsonb    AS params,\n  $10::text    AS tenant_schema,\n  $11::bigint  AS chat_id,\n  $12::text    AS processed_text\nFROM upd",
+        "options": {
+          "queryReplacement": "={{ [$json.log_id, $json.model_used, $json.prompt_tokens, $json.completion_tokens, $json.total_tokens, $json.workflow_id, $json.workflow, $json.action, JSON.stringify($json.params || {}), $json.tenant_schema, $json.chat_id, $json.processed_text] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3640,
+        1480
+      ],
+      "id": "add36bed-7b95-4ce3-97c3-187cde6dc236",
+      "name": "SQL: Update Log Tokens",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e2d1becd-7d21-43df-9ab2-070f362972ec",
+              "leftValue": "={{ !!$json.workflow_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3880,
+        1480
+      ],
+      "id": "41d94e26-17ce-41c5-8dac-48af64e35f6d",
+      "name": "IF: Workflow Found?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MISTRAL_HOST }}/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.MISTRAL_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.MISTRAL_MODEL_LARGE, messages: [{ role: 'system', content: $('Code: Build Classification Prompt').first().json.system_prompt }, { role: 'user', content: $('Code: Build Classification Prompt').first().json.user_message }], response_format: { type: 'json_object' }, temperature: 0 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4120,
+        1680
+      ],
+      "id": "cb970e9f-e2e0-40e0-beba-b569bbdece08",
+      "name": "HTTP: Classify (Mistral Large)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const http     = $input.first().json;\n  const ctx      = $('Code: Build Classification Prompt').first().json;\n  const registry = $('SQL: Log & Load Registry').first().json.registry || [];\n  const validWf  = ctx.valid_workflows || [];\n\n  let parsed;\n  try {\n    parsed = JSON.parse(http.choices[0].message.content);\n  } catch (e) {\n    parsed = { workflow: 'none', action: 'none', params: {} };\n  }\n\n  let workflow = (parsed.workflow || 'none').toLowerCase();\n  const action   = (parsed.action   || 'none').toLowerCase();\n  const params   = parsed.params || {};\n\n  if (!validWf.includes(workflow)) workflow = 'none';\n\n  const reg = registry.find(r => r.workflow_name === workflow && r.action === action);\n\n  const usage = http.usage || null;\n\n  return [{ json: {\n    workflow, action, params,\n    workflow_id:       reg ? reg.workflow_id : null,\n    model_used:        http.model || null,\n    prompt_tokens:     usage ? (usage.prompt_tokens     ?? null) : null,\n    completion_tokens: usage ? (usage.completion_tokens ?? null) : null,\n    total_tokens:      usage ? (usage.total_tokens      ?? null) : null,\n    tenant_schema:     ctx.tenant_schema,\n    chat_id:           ctx.chat_id,\n    log_id:            ctx.log_id,\n    processed_text:    ctx.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4360,
+        1680
+      ],
+      "id": "74e4efff-4f8d-4ce5-8dcc-772f55621889",
+      "name": "Code: Parse Large Classification"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd AS (\n  UPDATE {{ $json.tenant_schema }}.execution_logs\n  SET router_model      = $2,\n      prompt_tokens     = COALESCE(prompt_tokens, 0) + COALESCE($3::integer, 0),\n      completion_tokens = COALESCE(completion_tokens, 0) + COALESCE($4::integer, 0),\n      total_tokens      = COALESCE(total_tokens, 0) + COALESCE($5::integer, 0)\n  WHERE id = $1::uuid\n  RETURNING id\n)\nSELECT\n  upd.id       AS log_id,\n  $6::text     AS workflow_id,\n  $7::text     AS workflow,\n  $8::text     AS action,\n  $9::jsonb    AS params,\n  $10::text    AS tenant_schema,\n  $11::bigint  AS chat_id,\n  $12::text    AS processed_text\nFROM upd",
+        "options": {
+          "queryReplacement": "={{ [$json.log_id, $json.model_used, $json.prompt_tokens, $json.completion_tokens, $json.total_tokens, $json.workflow_id, $json.workflow, $json.action, JSON.stringify($json.params || {}), $json.tenant_schema, $json.chat_id, $json.processed_text] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4600,
+        1680
+      ],
+      "id": "02666e67-0572-40aa-a45a-c625b575b7f0",
+      "name": "SQL: Update Log Tokens (Large)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "69be2062-89a7-4739-b378-bd94d8d9b1a4",
+              "leftValue": "={{ !!$json.workflow_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4840,
+        1680
+      ],
+      "id": "7fcfc5ea-badd-4e84-b9f7-3cb168673cf6",
+      "name": "IF: Large Found?"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.workflow_id }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "mode": "new_message",
+            "workflow": "={{ $json.workflow }}",
+            "action": "={{ $json.action }}",
+            "params": "={{ JSON.stringify($json.params) }}",
+            "tenant_schema": "={{ $('SQL: Log & Load Registry').first().json.tenant_schema }}",
+            "chat_id": "={{ $('SQL: Log & Load Registry').first().json.chat_id }}",
+            "log_id": "={{ $('SQL: Log & Load Registry').first().json.id }}",
+            "processed_text": "={{ $('SQL: Log & Load Registry').first().json.processed_text }}",
+            "proposed_params": "",
+            "pending_log_id": "",
+            "callback_query_id": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tenant_schema",
+              "displayName": "tenant_schema",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "log_id",
+              "displayName": "log_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processed_text",
+              "displayName": "processed_text",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "proposed_params",
+              "displayName": "proposed_params",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pending_log_id",
+              "displayName": "pending_log_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "callback_query_id",
+              "displayName": "callback_query_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "params",
+              "displayName": "params",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        5080,
+        1480
+      ],
+      "id": "bbb740c6-ebff-4b65-996b-902ef9af1a29",
+      "name": "Execute Workflow: Dynamic Module"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: \"Je n'ai pas compris votre demande. Essayez par exemple : « cherche Marie », « ajoute une tâche », « combien de contacts ? ».\\n\\nTapez « aide » pour voir ce que je sais faire.\",\n    action: 'none', routing_path: 'deterministic',\n    log_id: j.log_id, chat_id: j.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5080,
+        1720
+      ],
+      "id": "e3b21107-0143-4eae-956c-e51539bf1b09",
+      "name": "Code: Build None Message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4aa02858-dc8a-4629-a2eb-6f592ae83dea",
+              "leftValue": "={{ $json.workflow }}",
+              "rightValue": "help",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3640,
+        1320
+      ],
+      "id": "c1d7fc55-72d6-40ec-ab58-ea4f149b95cb",
+      "name": "IF: Is Help?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j        = $input.first().json;\n  const registry = $('SQL: Log & Load Registry').first().json.registry || [];\n\n  const byWorkflow = {};\n  for (const r of registry) {\n    if (!byWorkflow[r.workflow_name]) byWorkflow[r.workflow_name] = [];\n    byWorkflow[r.workflow_name].push(r);\n  }\n\n  const moduleLabels = { contacts: 'Contacts', todos: 'Tâches', data: 'Export de données' };\n  const actionLabels = {\n    search: 'Rechercher', count: 'Compter', create: 'Créer', update: 'Modifier',\n    delete: 'Supprimer', list: 'Lister', complete: 'Marquer comme fait', dump: 'Exporter',\n  };\n\n  let caps = '';\n  for (const [wf, actions] of Object.entries(byWorkflow)) {\n    const label = moduleLabels[wf] || wf;\n    caps += '\\n' + label + ' :\\n';\n    for (const a of actions) {\n      const fmtParam = f => typeof f === 'string' ? f : (f.name + (f.hint ? ' (' + f.hint + ')' : ''));\n      const schema = (typeof a.params_schema === 'string' ? JSON.parse(a.params_schema) : a.params_schema) || {};\n      const fields = [...(schema.required || []), ...(schema.optional || [])].map(fmtParam).join(', ');\n      caps += '  - ' + (actionLabels[a.action] || a.action);\n      if (fields) caps += ' [paramètres : ' + fields + ']';\n      caps += '\\n';\n    }\n  }\n\n  const channel = $('SQL: Log & Load Registry').first().json.channel || 'text';\n  const isApi = channel === 'api';\n\n  const formatRule = isApi\n    ? \"FORMATAGE : markdown autorisé (titres ##, gras, listes, etc.).\"\n    : \"FORMATAGE : texte brut uniquement. Pas de markdown (pas de #, *, **, ```, etc.). \" +\n      \"Utilise des tirets (-) pour les listes et des guillemets « » pour les exemples de commandes.\";\n\n  const systemPrompt =\n    \"Tu es l'assistant d'un CRM francophone. Réponds à la question de l'utilisateur en te basant \" +\n    \"UNIQUEMENT sur les capacités listées ci-dessous. Ne mentionne AUCUNE fonctionnalité absente de cette liste. \" +\n    \"Réponds en français, de façon concise et utile. Si la question porte sur une action précise, \" +\n    \"donne un exemple de formulation que l'utilisateur peut envoyer directement.\\n\\n\" +\n    formatRule + \"\\n\\n\" +\n    \"Capacités du système :\" + caps;\n\n  return [{ json: {\n    help_system_prompt: systemPrompt,\n    user_message: j.processed_text || '',\n    log_id: j.log_id, chat_id: j.chat_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3880,
+        1200
+      ],
+      "id": "1d96d9bd-5538-42d7-b1bd-5426b6048644",
+      "name": "Code: Build Help Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MISTRAL_HOST }}/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.MISTRAL_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.MISTRAL_MODEL, messages: [{ role: \"system\", content: $json.help_system_prompt }, { role: \"user\", content: $json.user_message }], temperature: 0.3 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4120,
+        1200
+      ],
+      "id": "26a32dda-7109-4590-8f9a-b28457d71019",
+      "name": "HTTP: Help (Mistral)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const http = $input.first().json;\n  const ctx  = $('Code: Build Help Prompt').first().json;\n\n  let text;\n  try {\n    text = http.choices[0].message.content.trim();\n  } catch (e) {\n    text = \"Je n'ai pas pu générer l'aide. Tapez « aide » pour réessayer.\";\n  }\n\n  return [{ json: {\n    output: text, action: 'help', routing_path: 'help',\n    log_id: ctx.log_id, chat_id: ctx.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4360,
+        1200
+      ],
+      "id": "d59b6f4e-5c63-4398-a4a3-d5450f5a5503",
+      "name": "Code: Parse Help Response"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-api",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        1100
+      ],
+      "id": "9eee9d73-5810-4e85-a69a-eb164d9979cc",
+      "name": "Webhook Trigger",
+      "webhookId": "c3d4e5f6-a7b8-4901-cdef-012345678901"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req    = $input.first().json;\n  const body   = req.body   || {};\n  const userId = String(body.user_id || '').trim();\n  const text   = String(body.text   || '').trim();\n  if (!userId) throw new Error('Missing required field: user_id');\n  if (!text)   throw new Error('Missing required field: text');\n  const apiKey = $env.HTTP_API_KEY || '';\n  if (apiKey) {\n    const provided = String((req.headers || {})['x-api-key'] || '');\n    if (provided !== apiKey) throw new Error('Unauthorized: missing or invalid X-API-Key header');\n  }\n  return [{ json: { user_id: userId, text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        1100
+      ],
+      "id": "5f6208e0-2a0e-488b-814a-03f77fc63852",
+      "name": "Code: Validate Request (HTTP)"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT COALESCE((SELECT t.schema_name FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1), '') AS schema_name",
+        "options": {
+          "queryReplacement": "={{ [ $json.user_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        416,
+        1100
+      ],
+      "id": "48966467-d882-4db5-8124-9cc2b211a617",
+      "name": "SQL: Lookup Tenant (HTTP)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "529499e6-e2f5-4b6f-b1f6-ea7d8d8f3887",
+              "leftValue": "={{ !!$json.schema_name }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        608,
+        1100
+      ],
+      "id": "abb13f4a-4e0a-4300-9dd5-1db9fb253857",
+      "name": "IF: Tenant Found? (HTTP)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: \"No active tenant linked to this user_id.\" }) }}",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        940
+      ],
+      "id": "a4d7e94b-5268-4405-97f8-530f9bdbe65e",
+      "name": "Respond: No Tenant"
+    },
+    {
+      "parameters": {
+        "jsCode": "const validated = $('Code: Validate Request (HTTP)').first().json;\n  const tenant    = $input.first().json;\n  const numericId = parseInt(validated.user_id, 10);\n  return [{ json: {\n    tenant_schema:  tenant.schema_name,\n    triggered_by:   'api:' + validated.user_id,\n    chat_id:        isNaN(numericId) ? 0 : numericId,\n    channel:        'api',\n    processed_text: validated.text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        1100
+      ],
+      "id": "91515169-fc00-4ddf-8ed6-fbb32450f283",
+      "name": "Code: Normalize HTTP Input"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3218312a-f5e9-43fc-a202-a5c6091f1ccd",
+              "leftValue": "={{ $('SQL: Log & Load Registry').first().json.channel === 'api' && ['update','delete'].includes($json.action) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5080,
+        1580
+      ],
+      "id": "05ab8ee9-909f-4cf4-b1ee-3cdc5396494e",
+      "name": "IF: Is API Mutation?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: \"Les modifications et suppressions nécessitent une confirmation via Telegram et ne sont pas disponibles depuis l'API HTTP pour le moment.\",\n    action: j.action, routing_path: 'api_blocked',\n    log_id: j.log_id, chat_id: j.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5320,
+        1700
+      ],
+      "id": "ad13466d-24df-4abc-afb6-0f26a997f048",
+      "name": "Code: API Mutation Blocked"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $('SQL: Log & Load Registry').first().json.tenant_schema }}.execution_logs\nSET output = $2, action = COALESCE(NULLIF($3,''), action), routing_path = COALESCE(NULLIF($4,''), routing_path),\n    module = COALESCE(NULLIF($5,''), module), completed_at = NOW()\nWHERE id = $1::uuid\nRETURNING $2 AS output, COALESCE(NULLIF($3,''), action) AS action, COALESCE(NULLIF($4,''), routing_path) AS routing_path, $6::text AS log_id, $7::bigint AS chat_id, $8::boolean AS skip_finalize",
+        "options": {
+          "queryReplacement": "={{ [$json.log_id, $json.output || '', $json.action || '', $json.routing_path || '', $json.workflow || $json.action || '', $json.log_id, $json.chat_id, $json.skip_finalize || false] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        5320,
+        1580
+      ],
+      "id": "1587a26c-eae4-40e6-bfa5-34fc3e22e0fe",
+      "name": "SQL: Finalize Log",
+      "continueOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dba505c6-e3ab-43a4-83c0-aeca337a0bdb",
+              "leftValue": "={{ $('SQL: Log & Load Registry').first().json.channel }}",
+              "rightValue": "api",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5320,
+        1480
+      ],
+      "id": "0aa6b6ad-d502-4dbc-98c2-8a2678d16ed3",
+      "name": "IF: Is API Channel?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ output: $json.output, action: $json.action, routing_path: $json.routing_path }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        5560,
+        1320
+      ],
+      "id": "bfbb234f-b2bf-4a61-be94-a495aa44a01f",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "m1a2b3c4-0002-4aaa-9aaa-000000000002",
+              "leftValue": "={{ $json.skip_finalize }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5560,
+        1580
+      ],
+      "id": "e8f9f62f-f07b-42a4-aa8f-7b1d80d1fd6a",
+      "name": "IF: Skip Finalize?"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "f1nAndRep1yCRM7q",
+          "mode": "list",
+          "cachedResultName": "Sub: Finalize & Reply"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "tenant_schema": "={{ $('SQL: Log & Load Registry').first().json.tenant_schema }}",
+            "log_id": "={{ $('SQL: Log & Load Registry').first().json.id }}",
+            "action": "={{ $json.action }}",
+            "output": "={{ $json.output }}",
+            "routing_path": "={{ $json.routing_path }}",
+            "chat_id": "={{ $('SQL: Log & Load Registry').first().json.chat_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        5800,
+        1480
+      ],
+      "id": "00f12de4-8282-40d8-9de7-0da2e938d361",
+      "name": "Execute Workflow: Finalize & Reply"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cb = $('Telegram Trigger').first().json.callback_query;\n  const [decision, pending_id] = (cb.data || '').split(':');\n  return [{ json: { decision, pending_id, chat_id: cb.from.id } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        2048
+      ],
+      "id": "a9de4111-d5ba-47cc-be99-16da00810940",
+      "name": "Code: Parse Callback"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT t.schema_name FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [ $json.chat_id.toString() ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        576,
+        2048
+      ],
+      "id": "e2978e9e-6847-478e-9166-abfaa112a041",
+      "name": "SQL: Lookup Tenant (Callback)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, action, proposed_params, status, module, workflow_id, $2::text AS schema_name, $3::bigint AS chat_id, $4::text AS decision, $5::text AS callback_query_id FROM {{ $('SQL: Lookup Tenant (Callback)').first().json.schema_name }}.execution_logs WHERE id = $1::uuid LIMIT 1",
+        "options": {
+          "queryReplacement": "={{ [ $('Code: Parse Callback').first().json.pending_id, $json.schema_name, $('Code: Parse Callback').first().json.chat_id, $('Code: Parse Callback').first().json.decision, $('Telegram Trigger').first().json.callback_query.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        784,
+        2048
+      ],
+      "id": "5669bbac-6b3f-4bbe-af9f-3fb88ee1ac39",
+      "name": "SQL: Fetch Pending Action",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "83d6ea0c-3068-4e87-8f58-20da327af555",
+              "leftValue": "={{ $json.status === 'pending' && $json.decision === 'confirm' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        992,
+        2048
+      ],
+      "id": "470a78db-490f-481a-94a6-8287b5f9a21a",
+      "name": "IF: Can Execute?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3ec0c04e-10c4-49c9-801c-ee59692fb6dd",
+              "leftValue": "={{ !!$json.workflow_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        1936
+      ],
+      "id": "01db1169-23d4-45a6-8eb9-c78d03bf4f31",
+      "name": "IF: Callback Workflow Found?"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.workflow_id }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "mode": "resume_pending",
+            "workflow": "",
+            "action": "",
+            "params": "",
+            "tenant_schema": "={{ $json.schema_name }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "log_id": "",
+            "processed_text": "",
+            "proposed_params": "={{ JSON.stringify($json.proposed_params) }}",
+            "pending_log_id": "={{ $json.id }}",
+            "callback_query_id": "={{ $json.callback_query_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tenant_schema",
+              "displayName": "tenant_schema",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "log_id",
+              "displayName": "log_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processed_text",
+              "displayName": "processed_text",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "proposed_params",
+              "displayName": "proposed_params",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pending_log_id",
+              "displayName": "pending_log_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "callback_query_id",
+              "displayName": "callback_query_id",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "params",
+              "displayName": "params",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        1888
+      ],
+      "id": "89365ab3-83de-413a-a13b-829dbc0fa6ab",
+      "name": "Execute Workflow: Dynamic Resume"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: 'Module non reconnu pour l\\'action \"' + (j.action || '') + '\". Veuillez réessayer.',\n    chat_id: j.chat_id, callback_query_id: j.callback_query_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        2048
+      ],
+      "id": "3abcf145-d857-4d03-b2e9-426d40a59452",
+      "name": "Code: Unsupported Module Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  let newStatus = row.status, text;\n  if (row.status !== 'pending') {\n    text = 'Cette action a déjà été traitée ou a expiré.'; newStatus = 'expired';\n  } else {\n    text = 'Action annulée.'; newStatus = 'rejected';\n  }\n  return [{ json: { output: text, new_status: newStatus, pending_log_id: row.id, tenant_schema: row.schema_name, chat_id: row.chat_id, callback_query_id: row.callback_query_id } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        2128
+      ],
+      "id": "87a85fd5-cbe8-40d2-9b69-44ee28a9b4f8",
+      "name": "Code: Build Non-Execute Message"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH upd AS (UPDATE {{ $json.tenant_schema }}.execution_logs SET status = $2, summary = $3 WHERE id = $1::uuid AND status = 'pending' RETURNING id) SELECT $4::bigint AS chat_id, $5::text AS callback_query_id, $3 AS output FROM upd",
+        "options": {
+          "queryReplacement": "={{ [ $json.pending_log_id, $json.new_status, $json.output, $json.chat_id, $json.callback_query_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1440,
+        2250
+      ],
+      "id": "ff103f9e-c13e-4826-ad1e-7bd8a03b8ac7",
+      "name": "SQL: Finalize Pending (Non-Execute)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const pending = $('SQL: Fetch Pending Action').first().json;\n  return [{ json: {\n    chat_id:           j.chat_id           || pending.chat_id,\n    output:            j.output            || '',\n    callback_query_id: j.callback_query_id || pending.callback_query_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        2048
+      ],
+      "id": "0f4a1e99-ed40-458b-b164-5046a6c7844d",
+      "name": "Code: Prepare Callback Reply"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://api.telegram.org/bot\" + $env.TELEGRAM_BOT_TOKEN + \"/sendMessage\" }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.output }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1920,
+        1948
+      ],
+      "id": "682176e8-ff5f-4226-a2ef-ec8aaf04047a",
+      "name": "HTTP: Send Callback Result"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://api.telegram.org/bot\" + $env.TELEGRAM_BOT_TOKEN + \"/answerCallbackQuery\" }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ callback_query_id: $json.callback_query_id }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1920,
+        2148
+      ],
+      "id": "831ed99c-32e1-46ab-8863-57ff9af9da05",
+      "name": "HTTP: Answer Callback Query"
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code: Validate Request (HTTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Validate Request (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "SQL: Lookup Tenant (HTTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Lookup Tenant (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "IF: Tenant Found? (HTTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tenant Found? (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "Code: Normalize HTTP Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: No Tenant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Normalize HTTP Input": {
+      "main": [
+        [
+          {
+            "node": "SQL: Log & Load Registry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "IF: Is Callback Query?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Is Callback Query?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Lookup Tenant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Parse Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Lookup Tenant": {
+      "main": [
+        [
+          {
+            "node": "IF: Tenant Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Tenant Found?": {
+      "main": [
+        [
+          {
+            "node": "Access Denied Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Input Audio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Input Audio?": {
+      "main": [
+        [
+          {
+            "node": "GET Audio path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET Audio path": {
+      "main": [
+        [
+          {
+            "node": "Download File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download File": {
+      "main": [
+        [
+          {
+            "node": "Whisper Transcribe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Whisper Transcribe": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "SQL: Log & Load Registry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Log & Load Registry": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Classification Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Classification Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Classify (Mistral)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Classify (Mistral)": {
+      "main": [
+        [
+          {
+            "node": "IF: Mistral OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Mistral OK?": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Classification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP: Classify (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Classify (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Classification": {
+      "main": [
+        [
+          {
+            "node": "SQL: Update Log Tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Update Log Tokens": {
+      "main": [
+        [
+          {
+            "node": "IF: Is Help?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Is Help?": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Help Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF: Workflow Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Help Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Help (Mistral)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Help (Mistral)": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Help Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Help Response": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Workflow Found?": {
+      "main": [
+        [
+          {
+            "node": "IF: Is API Mutation?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP: Classify (Mistral Large)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Classify (Mistral Large)": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse Large Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Large Classification": {
+      "main": [
+        [
+          {
+            "node": "SQL: Update Log Tokens (Large)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Update Log Tokens (Large)": {
+      "main": [
+        [
+          {
+            "node": "IF: Large Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Large Found?": {
+      "main": [
+        [
+          {
+            "node": "IF: Is API Mutation?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build None Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Is API Mutation?": {
+      "main": [
+        [
+          {
+            "node": "Code: API Mutation Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Execute Workflow: Dynamic Module",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Workflow: Dynamic Module": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build None Message": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: API Mutation Blocked": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Finalize Log": {
+      "main": [
+        [
+          {
+            "node": "IF: Is API Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Is API Channel?": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF: Skip Finalize?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Skip Finalize?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Execute Workflow: Finalize & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Callback": {
+      "main": [
+        [
+          {
+            "node": "SQL: Lookup Tenant (Callback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Lookup Tenant (Callback)": {
+      "main": [
+        [
+          {
+            "node": "SQL: Fetch Pending Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Fetch Pending Action": {
+      "main": [
+        [
+          {
+            "node": "IF: Can Execute?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Can Execute?": {
+      "main": [
+        [
+          {
+            "node": "IF: Callback Workflow Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build Non-Execute Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Callback Workflow Found?": {
+      "main": [
+        [
+          {
+            "node": "Execute Workflow: Dynamic Resume",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Unsupported Module Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Workflow: Dynamic Resume": {
+      "main": [
+        [
+          {
+            "node": "Code: Prepare Callback Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Unsupported Module Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Prepare Callback Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Non-Execute Message": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Pending (Non-Execute)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Finalize Pending (Non-Execute)": {
+      "main": [
+        [
+          {
+            "node": "Code: Prepare Callback Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Prepare Callback Reply": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Send Callback Result",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP: Answer Callback Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

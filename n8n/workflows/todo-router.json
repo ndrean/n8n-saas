@@ -1,0 +1,1433 @@
+{
+  "id": "t0d0R0ut3rCRM7q1",
+  "name": "todo-router",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "mode"
+            },
+            {
+              "name": "tenant_schema"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "log_id"
+            },
+            {
+              "name": "processed_text"
+            },
+            {
+              "name": "proposed_params"
+            },
+            {
+              "name": "pending_log_id"
+            },
+            {
+              "name": "callback_query_id"
+            },
+            {
+              "name": "workflow"
+            },
+            {
+              "name": "action"
+            },
+            {
+              "name": "params"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        400
+      ],
+      "id": "73219c81-30d1-4abf-9173-7e46c03b8290",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c235b652-b36f-42e8-a557-b2639192fef2",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "resume_pending",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        620,
+        400
+      ],
+      "id": "d9850895-54d6-4667-b388-a37d1a7d2190",
+      "name": "IF: Mode Is Resume Pending?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $input.first().json;\n  let p = trigger.proposed_params;\n  if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }\n  p = p || {};\n  return [{ json: {\n    tenant_schema:     trigger.tenant_schema,\n    todo_id:           p.todo_id,\n    new_subject:       p.new_subject || '',\n    new_due_date:      p.new_due_date || '',\n    action:            p.action,\n    pending_log_id:    trigger.pending_log_id,\n    chat_id:           trigger.chat_id,\n    callback_query_id: trigger.callback_query_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        100
+      ],
+      "id": "069e8917-f95d-4402-87c9-bc7959234b04",
+      "name": "Code: Prepare Execution from Pending"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.todos\nSET subject  = COALESCE(NULLIF(TRIM($2), ''), subject),\n    due_date = COALESCE(NULLIF(TRIM($3), '')::date, due_date)\nWHERE id = $1::integer\nRETURNING id, subject, due_date;",
+        "options": {
+          "queryReplacement": "={{ [ $json.todo_id, $json.new_subject || '', $json.new_due_date || '' ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "13dc8245-426a-4c44-a761-06352cd8c2dd",
+      "name": "SQL: Execute Update",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  const parts = [`\"${row.subject}\" (ID ${row.id})`];\n  if (row.due_date) parts.push(`échéance : ${row.due_date}`);\n  return [{ json: { output: `Tâche modifiée : ${parts.join(', ')}.` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        0
+      ],
+      "id": "69d5c8a8-20c4-43b6-a99d-3c2176645999",
+      "name": "Code: Update Success Message"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, $4::bigint AS callback_query_id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Code: Prepare Execution from Pending').first().json.pending_log_id, $json.output, $('Code: Prepare Execution from Pending').first().json.chat_id, $('Code: Prepare Execution from Pending').first().json.callback_query_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1480,
+        0
+      ],
+      "id": "102f9a84-d66a-4779-a0fc-8a3c2065770c",
+      "name": "SQL: Finalize Pending (Confirmed)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: j.output, action: 'update', routing_path: 'deterministic',\n    log_id: j.id, chat_id: j.chat_id, skip_finalize: false,\n    callback_query_id: j.callback_query_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        0
+      ],
+      "id": "7369722d-867d-4bad-b58c-0d0deb0ce128",
+      "name": "Code: Build Confirmed Result"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  let params = input.params;\n  if (typeof params === 'string') {\n    try { params = JSON.parse(params); } catch(e) { params = {}; }\n  }\n  params = params || {};\n\n  const rawId = params.explicit_id;\n  const explicit_id = (rawId !== null && rawId !== undefined && rawId !== '' && !isNaN(parseInt(rawId, 10)))\n    ? parseInt(rawId, 10) : null;\n\n  return [{ json: {\n    action:         input.action        || 'none',\n    subject:        params.subject      || '',\n    due_date:       params.due_date     || '',\n    explicit_id,\n    filter_status:  params.filter_status || '',\n    new_subject:    params.new_subject   || '',\n    new_due_date:   params.new_due_date  || '',\n    tenant_schema:  input.tenant_schema,\n    chat_id:        input.chat_id,\n    log_id:         input.log_id || null,\n    processed_text: input.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        500
+      ],
+      "id": "f28da2fa-acce-47e5-98e5-7733304d638e",
+      "name": "Code: Parse Classification Input"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "fbca0afc-22fc-40d4-932c-af1b5180b707",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "create",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Create"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "78d3eb63-5f90-41bc-a2be-ab813387ae81",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "complete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Complete"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8c036143-b5ce-4257-9fa9-cd7e7aaf5beb",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "list",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "List"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0dacd564-ee79-4438-8a97-fe38f6477cf6",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "delete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Delete"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "28539155-8394-4908-aa15-e8788fe1b60b",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "6a1d732b-1770-4738-8388-f7f6fdfad159",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "none",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "None"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        500
+      ],
+      "id": "5fc1dccd-24d4-4afb-862a-fd4003f4d1d0",
+      "name": "Switch: Route by Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO {{ $json.tenant_schema }}.todos (subject, due_date, created_by)\nVALUES ($1, NULLIF($2, '')::date, $3::bigint)\nRETURNING id, subject, due_date",
+        "options": {
+          "queryReplacement": "={{ [$json.subject, $json.due_date, $json.chat_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1260,
+        200
+      ],
+      "id": "45488281-aa93-48ad-8b4d-ba50b9890506",
+      "name": "SQL: Create Todo",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  const prev = $('Code: Parse Classification Input').first().json;\n  const due = row.due_date ? ` pour le ${row.due_date}` : '';\n  return [{ json: {\n    output: `Tâche créée : \"${row.subject}\"${due}.`,\n    action: 'create', routing_path: 'deterministic',\n    log_id: prev.log_id || null, chat_id: prev.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        200
+      ],
+      "id": "82582ae6-9680-4b65-9112-58d958ae81b8",
+      "name": "Code: Build Create Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  let sql, params;\n  if (input.explicit_id) {\n    sql = `UPDATE ${input.tenant_schema}.todos SET done=true WHERE id=$1::integer AND created_by=$2::bigint AND done=false RETURNING id, subject`;\n    params = [input.explicit_id, input.chat_id];\n  } else {\n    sql = `UPDATE ${input.tenant_schema}.todos SET done=true WHERE LOWER(subject) LIKE LOWER('%'||$1||'%') AND created_by=$2::bigint AND done=false RETURNING id, subject`;\n    params = [input.subject || '', input.chat_id];\n  }\n  return [{ json: { sql, params, tenant_schema: input.tenant_schema, chat_id: input.chat_id, log_id: input.log_id || null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        380
+      ],
+      "id": "0c45ae97-5ace-4b4b-82f8-220a7a6d9afa",
+      "name": "Code: Build Complete SQL"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1480,
+        380
+      ],
+      "id": "a0810234-45d2-4580-8e60-dc341d71e573",
+      "name": "SQL: Complete Todo",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.id);\n  const prev = $('Code: Build Complete SQL').first().json;\n  const output = rows.length === 0\n    ? 'Aucune tâche en attente trouvée avec ces critères.'\n    : rows.map(r => `✓ \"${r.subject}\"`).join('\\n');\n  return [{ json: { output, action: 'complete', routing_path: 'deterministic', log_id: prev.log_id, chat_id: prev.chat_id, skip_finalize: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        380
+      ],
+      "id": "8474e65f-3fda-4ca1-bf68-90a1ab7bae65",
+      "name": "Code: Build Complete Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  const today = new Date().toISOString().slice(0, 10);\n  const schema = `${input.tenant_schema}.todos`;\n\n  const prompt =\n    `Tu es un générateur SQL PostgreSQL. Génère UNIQUEMENT une requête SELECT valide, sans markdown ni explication.\\n\\n` +\n    `Table : ${schema}\\n` +\n    `Colonnes :\\n` +\n    `  id INTEGER PRIMARY KEY\\n` +\n    `  subject VARCHAR(255) NOT NULL — titre de la tâche\\n` +\n    `  due_date DATE — date d'échéance (peut être NULL)\\n` +\n    `  done BOOLEAN DEFAULT FALSE — true = terminée\\n` +\n    `  start_date DATE DEFAULT CURRENT_DATE\\n` +\n    `  created_at TIMESTAMP WITH TIME ZONE\\n` +\n    `  created_by BIGINT — identifiant de l'utilisateur propriétaire\\n\\n` +\n    `CONTRAINTES OBLIGATOIRES :\\n` +\n    `- TOUJOURS inclure : WHERE created_by = ${input.chat_id}\\n` +\n    `- Date du jour : ${today}\\n` +\n    `- Si aucun filtre de statut n'est mentionné, filtrer par done = false (tâches en cours)\\n` +\n    `- ORDER BY due_date ASC NULLS LAST\\n` +\n    `- LIMIT 50\\n` +\n    `- Si la demande ne peut pas être exprimée en SELECT, réponds exactement : NONE\\n\\n` +\n    `Message utilisateur : \"${input.processed_text}\"`;\n\n  return [{ json: {\n    prompt, tenant_schema: input.tenant_schema, chat_id: input.chat_id,\n    log_id: input.log_id || null,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        560
+      ],
+      "id": "b938c909-a2f7-4a90-99d1-b44c43d8bc65",
+      "name": "Code: Build List SQL Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MISTRAL_HOST }}/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.MISTRAL_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.MISTRAL_MODEL_SQL, messages: [{ role: \"user\", content: $json.prompt }], temperature: 0 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        560
+      ],
+      "id": "4a1c4d56-d4dd-4360-869a-79516725e7cd",
+      "name": "HTTP: Generate List SQL"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code: Build List SQL Prompt').first().json;\n  const http = $input.first().json;\n\n  let raw;\n  try { raw = http.choices[0].message.content.trim(); } catch (e) { raw = 'NONE'; }\n\n  let sql = raw.replace(/^```(?:sql)?\\n?/i, '').replace(/\\n?```$/i, '').trim();\n  if (sql.endsWith(';')) sql = sql.slice(0, -1).trim();\n\n  const blocked = /\\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|GRANT|CREATE|COPY|CALL|EXECUTE|MERGE)\\b/i;\n  const valid = sql !== 'NONE' && /^\\s*SELECT\\b/i.test(sql) && !blocked.test(sql)\n    && !/(--|\\/\\*)/.test(sql) && sql.indexOf(';') === -1;\n\n  const chatIdStr = String(ctx.chat_id);\n  const hasOwnerFilter = sql.includes(chatIdStr);\n\n  return [{ json: {\n    sql: valid && hasOwnerFilter ? sql : null,\n    valid: valid && hasOwnerFilter,\n    tenant_schema: ctx.tenant_schema, chat_id: ctx.chat_id, log_id: ctx.log_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        560
+      ],
+      "id": "d5b51514-6468-4f14-a404-267e1774b638",
+      "name": "Code: Validate List SQL"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3f9dd668-787f-4b6e-8c71-efb52342c5b2",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        560
+      ],
+      "id": "826be4dd-d31b-4f79-94be-0f82df3d257b",
+      "name": "IF: List SQL Valid?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json;\n  return [{ json: {\n    output: \"Je n'ai pas pu répondre à cette demande de façon sûre.\",\n    action: 'list', routing_path: 'nl2sql_blocked',\n    log_id: ctx.log_id, chat_id: ctx.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        660
+      ],
+      "id": "1acb6aa7-e65e-47ce-a19c-afefbbd0cdf6",
+      "name": "Code: List SQL Rejected"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2140,
+        480
+      ],
+      "id": "7713d3f4-cfc3-43fe-804e-ae4e1490db37",
+      "name": "SQL: Execute List Query",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $('Code: Build List SQL Prompt').first().json.tenant_schema }}.execution_logs SET generated_sql = $2 WHERE id = $1::uuid",
+        "options": {
+          "queryReplacement": "={{ [$('Code: Build List SQL Prompt').first().json.log_id, $('Code: Validate List SQL').first().json.sql || ''] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2140,
+        400
+      ],
+      "id": "b3a68661-e1a8-49cb-8225-d42533ee8b35",
+      "name": "SQL: Log Generated SQL",
+      "continueOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.id !== undefined);\n  const ctx = $('Code: Validate List SQL').first().json;\n  let output;\n  if (rows.length === 0) {\n    output = 'Aucune tâche trouvée.';\n  } else {\n    const lines = rows.map(r => {\n      const due = r.due_date ? ` — échéance : ${r.due_date}` : '';\n      const done = r.done ? ' ✓' : '';\n      return `• [${r.id}] ${r.subject}${due}${done}`;\n    });\n    output = `${rows.length} tâche(s) :\\n${lines.join('\\n')}`;\n  }\n  return [{ json: { output, action: 'list', routing_path: 'nl2sql',\n    log_id: ctx.log_id, chat_id: ctx.chat_id, skip_finalize: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2360,
+        480
+      ],
+      "id": "fe8f05ab-c162-4bbb-a6fd-010b359e1ed7",
+      "name": "Code: Build List Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  let sql, params;\n  if (input.explicit_id) {\n    sql = `DELETE FROM ${input.tenant_schema}.todos WHERE id=$1::integer AND created_by=$2::bigint RETURNING id, subject`;\n    params = [input.explicit_id, input.chat_id];\n  } else {\n    sql = `DELETE FROM ${input.tenant_schema}.todos WHERE LOWER(subject) LIKE LOWER('%'||$1||'%') AND created_by=$2::bigint RETURNING id, subject`;\n    params = [input.subject || '', input.chat_id];\n  }\n  return [{ json: { sql, params, tenant_schema: input.tenant_schema, chat_id: input.chat_id, log_id: input.log_id || null } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        740
+      ],
+      "id": "e414ec46-812a-4959-8a61-cd2693dbf9c9",
+      "name": "Code: Build Delete SQL"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1480,
+        740
+      ],
+      "id": "d02b8786-aa8b-43fd-b61a-19d2f1718207",
+      "name": "SQL: Delete Todo",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.id);\n  const prev = $('Code: Build Delete SQL').first().json;\n  const output = rows.length === 0\n    ? 'Aucune tâche trouvée avec ces critères.'\n    : `Tâche(s) supprimée(s) : ${rows.map(r => `\"${r.subject}\"`).join(', ')}.`;\n  return [{ json: { output, action: 'delete', routing_path: 'deterministic', log_id: prev.log_id, chat_id: prev.chat_id, skip_finalize: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        740
+      ],
+      "id": "130954c7-1267-44ef-aafb-2e02f56d1719",
+      "name": "Code: Build Delete Message"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, subject, due_date, done\nFROM {{ $json.tenant_schema }}.todos\nWHERE created_by = $3::bigint\n  AND (\n    ($2::int IS NOT NULL AND id = $2::int)\n    OR ($2::int IS NULL AND LOWER(subject) LIKE LOWER('%' || TRIM($1) || '%'))\n  )\nORDER BY id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.subject || '', $json.explicit_id, $json.chat_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1260,
+        1100
+      ],
+      "id": "e6c48ffb-cc89-4027-96fa-c83a33e959dd",
+      "name": "SQL: Find Todo",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $('Code: Parse Classification Input').first().json;\n  const matches = $input.all().map(i => i.json).filter(j => j.id !== undefined);\n  return [{ json: {\n    matchCount:    matches.length,\n    matches,\n    action:        intent.action,\n    new_subject:   intent.new_subject,\n    new_due_date:  intent.new_due_date,\n    tenant_schema: intent.tenant_schema,\n    chat_id:       intent.chat_id,\n    subject:       intent.subject,\n    explicit_id:   intent.explicit_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        1100
+      ],
+      "id": "510e0b09-585a-4d4f-ae46-f1234f2a6835",
+      "name": "Code: Route Update by Match Count"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3e6c547c-dcb4-422b-8442-845f9e046348",
+                    "leftValue": "={{ $json.matchCount }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Zero"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d68d6446-33ec-4792-a471-38edbc080b0b",
+                    "leftValue": "={{ $json.matchCount }}",
+                    "rightValue": 1,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "One"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1700,
+        1100
+      ],
+      "id": "e28fb4c5-0e16-4fcd-8fda-ea626b931896",
+      "name": "Switch: Update Match Count"
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $('Code: Parse Classification Input').first().json;\n  const criteria = intent.explicit_id ? `ID ${intent.explicit_id}` : (intent.subject || 'ce critère');\n  return [{ json: { output: `Aucune tâche ne correspond à \"${criteria}\". Vérifiez le sujet ou l'ID.`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        980
+      ],
+      "id": "c917994b-f558-4a18-806d-c54aa5c28e7d",
+      "name": "Code: Todo Not Found Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const lines = j.matches.map(t => `- [${t.id}] \"${t.subject}\" ${t.due_date ? '(éch. ' + t.due_date + ')' : ''}`).join('\\n');\n  return [{ json: { output: `Plusieurs tâches correspondent :\\n${lines}\\n\\nPrécisez l'ID de la tâche à modifier (ex: \"modifier la tâche ID 5\").`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        1220
+      ],
+      "id": "a38fc0a2-19c5-4033-b444-c81055f01cbb",
+      "name": "Code: Todo Many Matches Message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "512bbe2c-d399-4bd8-8f56-669da997a689",
+              "leftValue": "={{ Boolean($json.new_subject || $json.new_due_date) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        1100
+      ],
+      "id": "7cd70bec-c691-4b78-a596-41f0ae9e7eef",
+      "name": "IF: Has Update Fields (Todo)?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const t = j.matches[0];\n  return [{ json: { output: `La tâche \"${t.subject}\" (ID ${t.id}) a été trouvée, mais aucune modification n'a été précisée. Que souhaitez-vous changer (sujet, date d'échéance) ?`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        1200
+      ],
+      "id": "73bde71a-9218-428c-9cd8-cc40175eedad",
+      "name": "Code: No Fields To Update (Todo)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const t = j.matches[0];\n  const proposed = {\n    tenant_schema: j.tenant_schema, action: 'update', todo_id: t.id,\n    new_subject: j.new_subject || '', new_due_date: j.new_due_date || '',\n    current: { subject: t.subject, due_date: t.due_date || '' }\n  };\n  const lines = [];\n  if (j.new_subject)  lines.push(`Sujet : \"${t.subject}\" → \"${j.new_subject}\"`);\n  if (j.new_due_date) lines.push(`Échéance : ${t.due_date || '—'} → ${j.new_due_date}`);\n  return [{ json: { tenant_schema: j.tenant_schema, chat_id: j.chat_id, proposed_params: proposed,\n    confirm_text: `Confirmez-vous la modification de la tâche ID ${t.id} (\"${t.subject}\") ?\\n${lines.join('\\n')}` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        1020
+      ],
+      "id": "9ae34d0e-7f48-4587-9aec-c0b87de9a305",
+      "name": "Code: Stage Todo Update Params"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.execution_logs\nSET status = 'pending', proposed_params = $2::jsonb, action = $3, module = 'todos', workflow_id = 't0d0R0ut3rCRM7q1'\nWHERE id = $1::uuid\nRETURNING id, $4 AS confirm_text, $5::bigint AS chat_id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Execute Workflow Trigger').first().json.log_id, JSON.stringify($json.proposed_params), $json.proposed_params.action, $json.confirm_text, $json.chat_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2360,
+        1020
+      ],
+      "id": "370b904b-5ad3-4666-ac83-44d3f7adda39",
+      "name": "SQL: Stage Pending Action (Todo)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    chat_id: j.chat_id, text: j.confirm_text,\n    reply_markup: {\n      inline_keyboard: [[\n        { text: '✅ Confirmer', callback_data: `confirm:${j.id}` },\n        { text: '❌ Annuler',   callback_data: `reject:${j.id}`  },\n      ]]\n    }\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2580,
+        1020
+      ],
+      "id": "7c37fa50-41df-4861-ab15-a63f49732e37",
+      "name": "Code: Build Confirmation Payload (Todo)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://api.telegram.org/bot\" + $env.TELEGRAM_BOT_TOKEN + \"/sendMessage\" }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.text, reply_markup: $json.reply_markup }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2800,
+        1020
+      ],
+      "id": "a89736b1-1b89-4b07-bb71-96b28ab07971",
+      "name": "HTTP: Send Confirmation (Todo)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Code: Parse Classification Input').first().json;\n  return [{ json: {\n    output: '', action: 'update', routing_path: 'deterministic',\n    log_id: ctx.log_id || null, chat_id: ctx.chat_id, skip_finalize: true,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3020,
+        1020
+      ],
+      "id": "8f192f3a-8ee8-4c91-9b11-231a06050f6c",
+      "name": "Code: Build Pending Result (Todo)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Code: Parse Classification Input').first().json;\n  return [{ json: {\n    output: \"Je n'ai aucune action de gestion de tâches associée à ce message. Pouvez-vous reformuler ?\",\n    action: 'none', routing_path: 'deterministic',\n    log_id: prev.log_id || null, chat_id: prev.chat_id, skip_finalize: false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        920
+      ],
+      "id": "6d1c91c7-c89f-4d9b-b2cb-7fb6a39ee671",
+      "name": "Code: Build None Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  return [{ json: {\n    output:        input.output || '',\n    action:        input.action || 'other',\n    routing_path:  input.routing_path || 'deterministic',\n    log_id:        input.log_id || null,\n    chat_id:       input.chat_id || null,\n    skip_finalize: input.skip_finalize || false,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        560
+      ],
+      "id": "3bb1c6e0-e1f1-425c-826b-a0bb8a3a5a3b",
+      "name": "Code: Build Module Result"
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "IF: Mode Is Resume Pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Mode Is Resume Pending?": {
+      "main": [
+        [
+          {
+            "node": "Code: Prepare Execution from Pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Parse Classification Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Prepare Execution from Pending": {
+      "main": [
+        [
+          {
+            "node": "SQL: Execute Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Execute Update": {
+      "main": [
+        [
+          {
+            "node": "Code: Update Success Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Update Success Message": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Pending (Confirmed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Finalize Pending (Confirmed)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Confirmed Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Confirmed Result": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Classification Input": {
+      "main": [
+        [
+          {
+            "node": "Switch: Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Route by Action": {
+      "main": [
+        [
+          {
+            "node": "SQL: Create Todo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build Complete SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build List SQL Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build Delete SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SQL: Find Todo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build None Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Create Todo": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Create Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Create Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Complete SQL": {
+      "main": [
+        [
+          {
+            "node": "SQL: Complete Todo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Complete Todo": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Complete Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Complete Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build List SQL Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Generate List SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Generate List SQL": {
+      "main": [
+        [
+          {
+            "node": "Code: Validate List SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Validate List SQL": {
+      "main": [
+        [
+          {
+            "node": "IF: List SQL Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: List SQL Valid?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Execute List Query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: List SQL Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Execute List Query": {
+      "main": [
+        [
+          {
+            "node": "SQL: Log Generated SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Log Generated SQL": {
+      "main": [
+        [
+          {
+            "node": "Code: Build List Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build List Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: List SQL Rejected": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Delete SQL": {
+      "main": [
+        [
+          {
+            "node": "SQL: Delete Todo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Delete Todo": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Delete Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Delete Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Find Todo": {
+      "main": [
+        [
+          {
+            "node": "Code: Route Update by Match Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Route Update by Match Count": {
+      "main": [
+        [
+          {
+            "node": "Switch: Update Match Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Update Match Count": {
+      "main": [
+        [
+          {
+            "node": "Code: Todo Not Found Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF: Has Update Fields (Todo)?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Todo Many Matches Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Todo Not Found Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Todo Many Matches Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Has Update Fields (Todo)?": {
+      "main": [
+        [
+          {
+            "node": "Code: Stage Todo Update Params",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: No Fields To Update (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: No Fields To Update (Todo)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Stage Todo Update Params": {
+      "main": [
+        [
+          {
+            "node": "SQL: Stage Pending Action (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Stage Pending Action (Todo)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Confirmation Payload (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Confirmation Payload (Todo)": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Send Confirmation (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Send Confirmation (Todo)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Pending Result (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Pending Result (Todo)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build None Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,527 @@
+{
+  "id": "adm1nPr0vCRM7q01",
+  "name": "admin-provision",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "admin-provision",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ],
+      "id": "ed8a16b9-d8ae-410c-9125-017fd757ac28",
+      "name": "Webhook: Provision",
+      "webhookId": "adm1n-pr0v-4a5b-6c7d-8e9f01234567"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $input.first().json;\n    const authHeader = (req.headers?.authorization || '').trim();\n    const expectedToken = ($env.ADMIN_TOKEN || '').trim();\n\n    if (!expectedToken) return [{ json: { error: 'ADMIN_TOKEN env var not configured on server.' } }];\n    if (!authHeader) return [{ json: { error: 'Missing Authorization header.' } }];\n\n    const token = authHeader.replace(/^bearer\\s+/i, '').trim();\n    if (token !== expectedToken) return [{ json: { error: 'Invalid bearer token.' } }];\n\n    return [{ json: { ...(req.body || {}), _auth: true } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        300
+      ],
+      "id": "1d225eb2-1cd6-4add-ae1a-d310c29883ae",
+      "name": "Code: Auth (Provision)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json;\n  if (b.error) return [{ json: b }];\n\n  const tenant_id = String(b.tenant_id || '').trim();\n  const company_name = String(b.company_name || '').trim();\n  const user_identifier = String(b.telegram_chat_id || b.user_identifier || '').trim();\n\n  if (!tenant_id) return [{ json: { error: 'Missing required field: tenant_id' } }];\n  if (!company_name) return [{ json: { error: 'Missing required field: company_name' } }];\n  if (!user_identifier) return [{ json: { error: 'Missing required field: telegram_chat_id or user_identifier' } }];\n\n  return [{ json: { tenant_id, company_name, user_identifier } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        540,
+        300
+      ],
+      "id": "f59c2be8-17d8-44ce-8b3c-eaed55d0f68f",
+      "name": "Code: Validate Provision"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a30abfd5-7cae-46c5-bcff-5d7daa23a231",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        760,
+        300
+      ],
+      "id": "e3a6d61c-4188-49c0-a9be-fcaa41715dce",
+      "name": "IF: Provision Valid?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        760,
+        500
+      ],
+      "id": "cb40bc50-9d39-4b5b-8de2-495c2a6c29dc",
+      "name": "Respond: Provision Error"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT global_registry.provision_new_tenant($1, $2) AS schema_name",
+        "options": {
+          "queryReplacement": "={{ [$json.tenant_id, $json.company_name] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        980,
+        300
+      ],
+      "id": "93bd3e3d-296d-4bb1-beac-4ae237af249e",
+      "name": "SQL: Provision Tenant",
+      "continueOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6e67be1d-5ff2-46b0-ab03-0e789991388d",
+              "leftValue": "={{ !!$json.schema_name }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        300
+      ],
+      "id": "44907180-9db5-4c3e-a585-c9d06511b4e0",
+      "name": "IF: Provisioned?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: \"Provisioning failed. Tenant may already exist.\" }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        500
+      ],
+      "id": "2d586e0f-cdaa-44aa-919d-2a522ffcb6a7",
+      "name": "Respond: Provision Failed"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO global_registry.user_mappings (tenant_id, user_identifier)\nVALUES ($1, $2)\nON CONFLICT (user_identifier) DO UPDATE SET tenant_id = $1\nRETURNING id, tenant_id, user_identifier",
+        "options": {
+          "queryReplacement": "={{ [$('Code: Validate Provision').first().json.tenant_id, $('Code: Validate Provision').first().json.user_identifier] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1420,
+        300
+      ],
+      "id": "53dda3d2-4233-4fee-bc0c-5ede365c4e71",
+      "name": "SQL: Map User",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, schema_name: $('SQL: Provision Tenant').first().json.schema_name, tenant_id: $json.tenant_id, user_identifier: $json.user_identifier }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1640,
+        300
+      ],
+      "id": "be590c4d-45d1-482c-94f4-9b81038ec93c",
+      "name": "Respond: Provision OK"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "admin-tenant-toggle",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        800
+      ],
+      "id": "ad354870-4c66-4e0c-9616-63a9997f7b10",
+      "name": "Webhook: Toggle",
+      "webhookId": "adm1n-t0gl-4a5b-6c7d-8e9f01234567"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $input.first().json;\n    const authHeader = (req.headers?.authorization || '').trim();\n    const expectedToken = ($env.ADMIN_TOKEN || '').trim();\n\n    if (!expectedToken) return [{ json: { error: 'ADMIN_TOKEN env var not configured on server.' } }];\n    if (!authHeader) return [{ json: { error: 'Missing Authorization header.' } }];\n\n    const token = authHeader.replace(/^bearer\\s+/i, '').trim();\n    if (token !== expectedToken) return [{ json: { error: 'Invalid bearer token.' } }];\n\n    return [{ json: { ...(req.body || {}), _auth: true } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        800
+      ],
+      "id": "04c1aead-2605-408a-ba57-44549b9b2569",
+      "name": "Code: Auth (Toggle)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json;\n  if (b.error) return [{ json: b }];\n\n  const tenant_id = String(b.tenant_id || '').trim();\n  if (!tenant_id) return [{ json: { error: 'Missing required field: tenant_id' } }];\n\n  const active = b.active !== undefined ? Boolean(b.active) : undefined;\n  if (active === undefined) return [{ json: { error: 'Missing required field: active (true/false)' } }];\n\n  return [{ json: { tenant_id, active } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        540,
+        800
+      ],
+      "id": "dabcec2c-2e67-4f64-b8d5-8744401f4499",
+      "name": "Code: Validate Toggle"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1eaf1ef-9e4a-4833-a0ea-b20bfbbfcf60",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        760,
+        800
+      ],
+      "id": "fd5cff5e-523e-4301-83cb-c74b8eb51953",
+      "name": "IF: Toggle Valid?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        760,
+        1000
+      ],
+      "id": "1244cb8d-0c19-49cd-b162-9b7c092ab6a3",
+      "name": "Respond: Toggle Error"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE global_registry.tenants SET is_active = $2, updated_at = NOW() WHERE tenant_id = $1 RETURNING tenant_id, company_name, is_active",
+        "options": {
+          "queryReplacement": "={{ [$json.tenant_id, $json.active] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        980,
+        800
+      ],
+      "id": "c45efd39-6e27-4d89-adf2-1d328a1d843b",
+      "name": "SQL: Toggle Tenant",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  if (!row.tenant_id) {\n    return [{ json: { success: false, error: 'Tenant not found.' } }];\n  }\n  return [{ json: {\n    success: true,\n    tenant_id: row.tenant_id,\n    company_name: row.company_name,\n    is_active: row.is_active,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        800
+      ],
+      "id": "863cfc05-cfa4-4d8e-a4d9-de4bc67b223d",
+      "name": "Code: Build Toggle Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1420,
+        800
+      ],
+      "id": "007d0ea9-e03e-44df-93dd-165a9701d17e",
+      "name": "Respond: Toggle OK"
+    }
+  ],
+  "connections": {
+    "Webhook: Provision": {
+      "main": [
+        [
+          {
+            "node": "Code: Auth (Provision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Auth (Provision)": {
+      "main": [
+        [
+          {
+            "node": "Code: Validate Provision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Validate Provision": {
+      "main": [
+        [
+          {
+            "node": "IF: Provision Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Provision Valid?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Provision Tenant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Provision Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Provision Tenant": {
+      "main": [
+        [
+          {
+            "node": "IF: Provisioned?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Provisioned?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Map User",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Provision Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Map User": {
+      "main": [
+        [
+          {
+            "node": "Respond: Provision OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Toggle": {
+      "main": [
+        [
+          {
+            "node": "Code: Auth (Toggle)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Auth (Toggle)": {
+      "main": [
+        [
+          {
+            "node": "Code: Validate Toggle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Validate Toggle": {
+      "main": [
+        [
+          {
+            "node": "IF: Toggle Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Toggle Valid?": {
+      "main": [
+        [
+          {
+            "node": "SQL: Toggle Tenant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond: Toggle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Toggle Tenant": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Toggle Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Toggle Response": {
+      "main": [
+        [
+          {
+            "node": "Respond: Toggle OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,1344 @@
+{
+  "id": "cNtRoutrNL2SQL01",
+  "name": "contact-router-nl2sql",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "mode"
+            },
+            {
+              "name": "tenant_schema"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "log_id"
+            },
+            {
+              "name": "processed_text"
+            },
+            {
+              "name": "proposed_params"
+            },
+            {
+              "name": "pending_log_id"
+            },
+            {
+              "name": "callback_query_id"
+            },
+            {
+              "name": "workflow"
+            },
+            {
+              "name": "action"
+            },
+            {
+              "name": "params"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -200,
+        400
+      ],
+      "id": "6b9125f6-18da-4c36-8e22-fdac59cf3f05",
+      "name": "Execute Workflow Trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "37bc83eb-276e-4ed0-b388-de5466f67a77",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "resume_pending",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        20,
+        400
+      ],
+      "id": "e5221559-721c-4b17-a540-79909166bf1a",
+      "name": "IF: Mode Is Resume Pending?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $input.first().json;\n  let p = trigger.proposed_params;\n  if (typeof p === 'string') {\n    try { p = JSON.parse(p); } catch (e) { p = {}; }\n  }\n  p = p || {};\n  return [{ json: {\n    tenant_schema:    trigger.tenant_schema,\n    matches: [{ id: p.contact_id, first_name: p.current?.first_name, last_name: p.current?.last_name, phone: p.current?.phone }],\n    new_first_name:   p.new_first_name || '',\n    new_last_name:    p.new_last_name  || '',\n    new_phone:        p.new_phone      || '',\n    new_email:        p.new_email      || '',\n    new_company:      p.new_company    || '',\n    action:           p.action,\n    pending_log_id:   trigger.pending_log_id,\n    chat_id:          trigger.chat_id,\n    callback_query_id: trigger.callback_query_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ],
+      "id": "278da7b8-830d-4f07-a4e6-45efc0aa5e73",
+      "name": "Code: Prepare Execution from Pending"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "40de92a3-9b8d-43aa-a556-9a5a9240e772",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7788421a-7acb-48db-9b0c-6c7c344423a2",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "delete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Delete"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        460,
+        200
+      ],
+      "id": "b368b568-ba44-46de-bdda-1a9964106120",
+      "name": "Switch: Pending Action Type"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.contacts\nSET first_name   = COALESCE(NULLIF(TRIM($2), ''), first_name),\n    last_name    = COALESCE(NULLIF(TRIM($3), ''), last_name),\n    phone        = COALESCE(NULLIF(TRIM($4), ''), phone),\n    email        = COALESCE(NULLIF(TRIM($5), ''), email),\n    company_name = COALESCE(NULLIF(TRIM($6), ''), company_name)\nWHERE id = $1::integer\nRETURNING id, first_name, last_name, phone, email, company_name;",
+        "options": {
+          "queryReplacement": "={{ [ $json.matches[0].id, $json.new_first_name || '', $json.new_last_name || '', $json.new_phone || '', $json.new_email || '', $json.new_company || '' ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        680,
+        100
+      ],
+      "id": "e11ce51f-4091-4781-80ab-9b80387b5335",
+      "name": "SQL: Execute Update",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  const parts = [`${row.first_name} ${row.last_name} (ID ${row.id})`];\n  if (row.phone)        parts.push(`tél ${row.phone}`);\n  if (row.email)        parts.push(`email ${row.email}`);\n  if (row.company_name) parts.push(row.company_name);\n  return [{ json: { output: `Le contact a été modifié : ${parts.join(', ')}.` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        100
+      ],
+      "id": "9641825d-b0e6-43db-ad49-29242881848b",
+      "name": "Code: Update Success Message"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM {{ $json.tenant_schema }}.contacts\nWHERE id = $1::integer\nRETURNING id, first_name, last_name, phone;",
+        "options": {
+          "queryReplacement": "={{ [ $json.matches[0].id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        680,
+        300
+      ],
+      "id": "b38a180e-2417-47d8-87fd-f8ebed4c3fc3",
+      "name": "SQL: Execute Delete",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  return [{ json: { output: `Le contact ${row.first_name} ${row.last_name} (ID ${row.id}) a été supprimé.` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "id": "1eca4429-8e18-43a1-8669-a5aae1930cd4",
+      "name": "Code: Delete Success Message"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, $4::bigint AS callback_query_id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Code: Prepare Execution from Pending').first().json.pending_log_id, $json.output, $('Code: Prepare Execution from Pending').first().json.chat_id, $('Code: Prepare Execution from Pending').first().json.callback_query_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1120,
+        200
+      ],
+      "id": "ab12b8d1-811e-4710-b4fc-3d8d86df7247",
+      "name": "SQL: Finalize Pending (Confirmed)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n  let params = input.params;\n  if (typeof params === 'string') {\n    try { params = JSON.parse(params); } catch(e) { params = {}; }\n  }\n  params = params || {};\n\n  const rawId = params.explicit_id;\n  const explicit_id = (rawId !== null && rawId !== undefined && rawId !== '' && !isNaN(parseInt(rawId, 10)))\n    ? parseInt(rawId, 10) : null;\n\n  let new_contacts = Array.isArray(params.new_contacts) ? params.new_contacts : [];\n  if (typeof params.new_contacts === 'string') {\n    try { new_contacts = JSON.parse(params.new_contacts); } catch(e) { new_contacts = []; }\n  }\n  if (new_contacts.length === 0 && input.action === 'create' && (params.new_first_name || params.new_last_name || params.new_phone)) {\n    new_contacts = [{ first_name: params.new_first_name || '', last_name: params.new_last_name || '', phone: params.new_phone || '' }];\n  }\n  new_contacts = new_contacts\n    .filter(c => c && typeof c === 'object')\n    .map(c => ({ first_name: c.first_name || '', last_name: c.last_name || '', phone: c.phone || '' }))\n    .filter(c => c.first_name || c.last_name || c.phone);\n\n  return [{ json: {\n    action:         input.action         || 'none',\n    search_name:    params.search_name    || '',\n    search_phone:   params.search_phone   || '',\n    search_company: params.search_company || '',\n    explicit_id,\n    new_first_name: params.new_first_name || '',\n    new_last_name:  params.new_last_name  || '',\n    new_phone:      params.new_phone      || '',\n    new_email:      params.new_email      || '',\n    new_company:    params.new_company    || '',\n    new_contacts,\n    tenant_schema:  input.tenant_schema,\n    chat_id:        input.chat_id,\n    log_id:         input.log_id || null,\n    processed_text: input.processed_text,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        500
+      ],
+      "id": "6f512357-3612-4535-93dc-c69a3cd06b94",
+      "name": "Code: Parse Classification Input"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8a62747a-e21e-4998-95d4-5790c85d085f",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "3e9ac516-e1d1-4850-8c2e-bd3c2342a4b6",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "delete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "UpdateDelete"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "320c3c30-c27f-4d2e-9f4c-ac7e26bdff0a",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "create",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Create"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0d315163-59cb-49f3-b24d-817fc8837775",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "search",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Search"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a6dd9256-9c63-4b40-bf0a-064b6a4b4b70",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "count",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Count"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d756c5f0-db53-438f-b568-855ae4f4f375",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "none",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "None"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "none"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        460,
+        500
+      ],
+      "id": "a1c00999-8e4d-4da4-b4fe-f6edbf9525ee",
+      "name": "Switch: Route by Action"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, first_name, last_name, phone, email, company_name\nFROM {{ $json.tenant_schema }}.contacts\nWHERE\n  ($3::int IS NOT NULL AND id = $3::int)\n  OR (\n    $3::int IS NULL\n    AND (\n      (NULLIF(TRIM($1),'') IS NOT NULL AND (\n        LOWER(CONCAT_WS(' ', first_name, last_name)) LIKE LOWER('%' || TRIM($1) || '%')\n        OR LOWER(CONCAT_WS(' ', last_name, first_name)) LIKE LOWER('%' || TRIM($1) || '%')\n      ))\n      OR (NULLIF(TRIM($2),'') IS NOT NULL AND RIGHT(REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g'),9) = RIGHT(REGEXP_REPLACE($2,'[^0-9]','','g'),9))\n    )\n  )\nORDER BY id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.search_name || '', $json.search_phone || '', $json.explicit_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        680,
+        380
+      ],
+      "id": "46828730-5bc5-4764-8101-a16fb445286e",
+      "name": "SQL: Find Contact (Det)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $('Code: Parse Classification Input').first().json;\n  const matches = $input.all().map(i => i.json).filter(j => j.id !== undefined);\n  return [{ json: {\n    matchCount:     matches.length,\n    matches,\n    action:         intent.action,\n    new_first_name: intent.new_first_name,\n    new_last_name:  intent.new_last_name,\n    new_phone:      intent.new_phone,\n    new_email:      intent.new_email,\n    new_company:    intent.new_company,\n    tenant_schema:  intent.tenant_schema,\n    chat_id:        intent.chat_id,\n    search_name:    intent.search_name,\n    search_phone:   intent.search_phone,\n    explicit_id:    intent.explicit_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        380
+      ],
+      "id": "864cf47a-22ff-442b-9a58-18d892d8ccdd",
+      "name": "Code: Route by Match Count"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b87dbff8-0dec-4172-8c4d-bde5c71fdc58",
+                    "leftValue": "={{ $json.matchCount }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Zero"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "96dbf66f-0553-4226-b259-795797b9f1af",
+                    "leftValue": "={{ $json.matchCount }}",
+                    "rightValue": 1,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "One"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        380
+      ],
+      "id": "a99add62-d55c-4368-b201-d0eb21a3e171",
+      "name": "Switch: Match Count"
+    },
+    {
+      "parameters": {
+        "jsCode": "const intent = $('Code: Parse Classification Input').first().json;\n  const criteria = intent.explicit_id ? `ID ${intent.explicit_id}` : (intent.search_name || intent.search_phone || 'ce critère');\n  return [{ json: { output: `Aucun contact ne correspond à \"${criteria}\". Vérifiez le nom, le numéro ou l'ID.`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        260
+      ],
+      "id": "fe64abef-d01b-49fa-93c1-203018a9869b",
+      "name": "Code: Not Found Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const lines = j.matches.map(c => `- ${c.first_name} ${c.last_name} (ID ${c.id}, tél ${c.phone})`).join('\\n');\n  const verb = j.action === 'delete' ? 'supprimer' : 'modifier';\n  return [{ json: { output: `Plusieurs contacts correspondent :\\n${lines}\\n\\nPrécisez l'ID du contact à ${verb} (ex: \"ID <numéro>\").`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        500
+      ],
+      "id": "19f5b41f-bb6d-46a4-9523-bf916a51a844",
+      "name": "Code: Many Matches Message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f3609a1d-2a17-4688-a3fb-05f2717b6b92",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "update",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1340,
+        380
+      ],
+      "id": "e1b1639a-3c41-4135-bc2e-87ba72a1e774",
+      "name": "IF: Action is Update?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f98dd99f-b004-44cf-a8fc-f2f64dba0f86",
+              "leftValue": "={{ Boolean($json.new_first_name || $json.new_last_name || $json.new_phone || $json.new_email || $json.new_company) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1560,
+        320
+      ],
+      "id": "2bfb8661-30e1-4dc6-bb5c-fb3ccddc92e1",
+      "name": "IF: Has Update Fields?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const c = j.matches[0];\n  return [{ json: { output: `Le contact ${c.first_name} ${c.last_name} (ID ${c.id}) a été trouvé, mais aucune modification n'a été précisée. Que souhaitez-vous changer (prénom, nom, téléphone, email, société) ?`, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        420
+      ],
+      "id": "56740714-2d09-4ffe-a36c-97d4e9c63c46",
+      "name": "Code: No Fields To Update Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const c = j.matches[0];\n  const proposed = {\n    tenant_schema: j.tenant_schema, action: 'update', contact_id: c.id,\n    new_first_name: j.new_first_name || '', new_last_name: j.new_last_name || '',\n    new_phone:      j.new_phone      || '', new_email:     j.new_email     || '',\n    new_company:    j.new_company    || '',\n    current: { first_name: c.first_name, last_name: c.last_name, phone: c.phone,\n               email: c.email || '', company_name: c.company_name || '' }\n  };\n  const lines = [];\n  if (j.new_first_name) lines.push(`Prénom : ${c.first_name} → ${j.new_first_name}`);\n  if (j.new_last_name)  lines.push(`Nom : ${c.last_name} → ${j.new_last_name}`);\n  if (j.new_phone)      lines.push(`Téléphone : ${c.phone || '—'} → ${j.new_phone}`);\n  if (j.new_email)      lines.push(`Email : ${c.email || '—'} → ${j.new_email}`);\n  if (j.new_company)    lines.push(`Société : ${c.company_name || '—'} → ${j.new_company}`);\n  return [{ json: { tenant_schema: j.tenant_schema, chat_id: j.chat_id, proposed_params: proposed,\n    confirm_text: `Confirmez-vous la modification du contact ID ${c.id} (${c.first_name} ${c.last_name}) ?\\n${lines.join('\\n')}` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        260
+      ],
+      "id": "6468b099-f8e5-44e2-9ddf-cd617502cf73",
+      "name": "Code: Stage Update Params"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const c = j.matches[0];\n  const proposed = { tenant_schema: j.tenant_schema, action: 'delete', contact_id: c.id,\n    current: { first_name: c.first_name, last_name: c.last_name, phone: c.phone } };\n  return [{ json: { tenant_schema: j.tenant_schema, chat_id: j.chat_id, proposed_params: proposed,\n    confirm_text: `Confirmez-vous la suppression du contact ${c.first_name} ${c.last_name} (ID ${c.id}, tél ${c.phone}) ?` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        440
+      ],
+      "id": "4a3e4eb4-e5df-417a-9c3c-e198ba5a5ecf",
+      "name": "Code: Stage Delete Params"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE {{ $json.tenant_schema }}.execution_logs\nSET status = 'pending', proposed_params = $2::jsonb, action = $3, module = 'contacts', workflow_id = 'cNtRoutrNL2SQL01'\nWHERE id = $1::uuid\nRETURNING id, $4 AS confirm_text, $5::bigint AS chat_id;",
+        "options": {
+          "queryReplacement": "={{ [ $('Execute Workflow Trigger').first().json.log_id, JSON.stringify($json.proposed_params), $json.proposed_params.action, $json.confirm_text, $json.chat_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2000,
+        340
+      ],
+      "id": "f045b1a2-2f69-4afd-822a-d189a9c02dc6",
+      "name": "SQL: Stage Pending Action",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    chat_id: j.chat_id, text: j.confirm_text,\n    reply_markup: {\n      inline_keyboard: [[\n        { text: '✅ Confirmer', callback_data: `confirm:${j.id}` },\n        { text: '❌ Annuler',   callback_data: `reject:${j.id}`  },\n      ]]\n    }\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        340
+      ],
+      "id": "b19412f3-e39b-4e92-90aa-4332d7540994",
+      "name": "Code: Build Confirmation Payload"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.text, reply_markup: $json.reply_markup }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2440,
+        340
+      ],
+      "id": "fe8959c6-fe2d-485f-a93c-c783e17fc00b",
+      "name": "HTTP: Send Confirmation",
+      "credentials": {
+        "telegramApi": {
+          "id": "EH5l7joevsd9xcwW",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const contacts = Array.isArray(j.new_contacts) ? j.new_contacts : [];\n  return contacts.map(c => ({ json: {\n    tenant_schema: j.tenant_schema, chat_id: j.chat_id,\n    first_name: c.first_name || '', last_name: c.last_name || '', phone: c.phone || '',\n  } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        560
+      ],
+      "id": "df25663c-5552-4241-8036-6997517228df",
+      "name": "Code: Expand New Contacts"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH check_exist AS (\n  SELECT id, first_name, last_name, phone\n  FROM {{ $json.tenant_schema }}.contacts\n  WHERE RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 9) = RIGHT(REGEXP_REPLACE(COALESCE($3, ''), '[^0-9]', '', 'g'), 9)\n  LIMIT 1\n),\ninsert_new AS (\n  INSERT INTO {{ $json.tenant_schema }}.contacts (first_name, last_name, phone)\n  SELECT TRIM($1), TRIM($2), REGEXP_REPLACE(COALESCE($3, ''), '[^0-9]', '', 'g')\n  WHERE NOT EXISTS (SELECT 1 FROM check_exist)\n    AND NULLIF(REGEXP_REPLACE(COALESCE($3, ''), '[^0-9]', '', 'g'), '') IS NOT NULL\n  RETURNING id, first_name, last_name, phone\n)\nSELECT 'success' as status, id, first_name, last_name, phone FROM insert_new\nUNION ALL\nSELECT 'conflict' as status, id, first_name, last_name, phone FROM check_exist;",
+        "options": {
+          "queryReplacement": "={{ [ $json.first_name, $json.last_name, $json.phone ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        900,
+        560
+      ],
+      "id": "43724194-2a6b-4043-855a-3c52d68d864d",
+      "name": "SQL: Create Contact (Det)",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json);\n  let output;\n  if (items.length === 0) {\n    output = \"Je n'ai pas pu identifier de contact à créer. Merci de préciser le prénom, le nom et le téléphone.\";\n  } else {\n    output = items.map(it => {\n      if (it.status === 'success') return `✅ ${it.first_name} ${it.last_name} (ID ${it.id}, tél ${it.phone}) ajouté.`;\n      return `⚠️ ${it.first_name} ${it.last_name} existe déjà (ID ${it.id}, tél ${it.phone}).`;\n    }).join('\\n');\n  }\n  return [{ json: { output, routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        560
+      ],
+      "id": "a1e9cc1b-d0fb-4814-bb10-31bf35823891",
+      "name": "Code: Build Create Summary Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const conditions = [], vals = [];\n  if (j.explicit_id) {\n    vals.push(j.explicit_id);\n    conditions.push(`id = $${vals.length}::integer`);\n  }\n  if (j.search_name) {\n    vals.push(j.search_name);\n    const n = vals.length;\n    conditions.push(`(LOWER(CONCAT_WS(' ', first_name, last_name)) LIKE LOWER('%'||$${n}||'%') OR LOWER(CONCAT_WS(' ', last_name, first_name)) LIKE LOWER('%'||$${n}||'%'))`);\n  }\n  if (j.search_phone) {\n    vals.push(j.search_phone);\n    conditions.push(`RIGHT(REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g'),9)=RIGHT(REGEXP_REPLACE($${vals.length},'[^0-9]','','g'),9)`);\n  }\n  if (j.search_company) {\n    vals.push(j.search_company);\n    conditions.push(`LOWER(COALESCE(company_name,'')) LIKE LOWER('%'||$${vals.length}||'%')`);\n  }\n  const where = conditions.length ? `WHERE ${conditions.join(' OR ')}` : '';\n  const sql = `SELECT id, first_name, last_name, phone, company_name FROM ${j.tenant_schema}.contacts ${where} ORDER BY last_name, first_name LIMIT 50`;\n  return [{ json: { sql, params: vals, tenant_schema: j.tenant_schema, chat_id: j.chat_id, log_id: j.log_id } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        720
+      ],
+      "id": "4462f3a5-229a-4c5a-bf61-466893dc409b",
+      "name": "Code: Build Search SQL"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        900,
+        720
+      ],
+      "id": "ee73754a-21c2-4221-9dd2-6dd66ab41d53",
+      "name": "SQL: Search Contacts",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.id);\n  const prev = $('Code: Build Search SQL').first().json;\n  let output;\n  if (rows.length === 0) {\n    output = 'Aucun contact trouvé avec ces critères.';\n  } else {\n    const lines = rows.map(r => {\n      const parts = [`${r.first_name} ${r.last_name} (ID ${r.id}`];\n      if (r.phone)        parts.push(`, tél ${r.phone}`);\n      if (r.company_name) parts.push(`, ${r.company_name}`);\n      return `- ${parts.join('')})`;\n    });\n    output = `${rows.length} contact(s) :\\n${lines.join('\\n')}`;\n  }\n  return [{ json: { output, routing_path: 'deterministic', log_id: prev.log_id, chat_id: prev.chat_id } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        720
+      ],
+      "id": "4382e0c6-03d2-47de-b666-0470823fb05c",
+      "name": "Code: Build Search Result"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const conditions = [], vals = [];\n  if (j.search_name) {\n    vals.push(j.search_name);\n    const n = vals.length;\n    conditions.push(`(LOWER(CONCAT_WS(' ', first_name, last_name)) LIKE LOWER('%'||$${n}||'%') OR LOWER(CONCAT_WS(' ', last_name, first_name)) LIKE LOWER('%'||$${n}||'%'))`);\n  }\n  if (j.search_phone) {\n    vals.push(j.search_phone);\n    conditions.push(`RIGHT(REGEXP_REPLACE(COALESCE(phone,''),'[^0-9]','','g'),9)=RIGHT(REGEXP_REPLACE($${vals.length},'[^0-9]','','g'),9)`);\n  }\n  if (j.search_company) {\n    vals.push(j.search_company);\n    conditions.push(`LOWER(COALESCE(company_name,'')) LIKE LOWER('%'||$${vals.length}||'%')`);\n  }\n  const where = conditions.length ? `WHERE ${conditions.join(' OR ')}` : '';\n  return [{ json: {\n    sql: `SELECT COUNT(*) AS total FROM ${j.tenant_schema}.contacts ${where}`,\n    params: vals, tenant_schema: j.tenant_schema, chat_id: j.chat_id, log_id: j.log_id,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        880
+      ],
+      "id": "045e3617-5ca7-4015-a1d8-2c7b02133a79",
+      "name": "Code: Build Count SQL"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        900,
+        880
+      ],
+      "id": "19083a52-8578-4d07-aa0d-3d19e2b83411",
+      "name": "SQL: Count Contacts",
+      "credentials": {
+        "postgres": {
+          "id": "JAwz8BcESuFCZEfv",
+          "name": "n8n router"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $input.first().json;\n  const prev = $('Code: Build Count SQL').first().json;\n  return [{ json: { output: `Vous avez ${row.total} contact(s).`, routing_path: 'deterministic', log_id: prev.log_id, chat_id: prev.chat_id } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        880
+      ],
+      "id": "da30309c-b93a-4a62-8a7c-7779f4ec21fd",
+      "name": "Code: Build Count Result"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { output: \"Je n'ai aucune action associée à ce message. Pouvez-vous reformuler ?\", routing_path: 'deterministic' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        1040
+      ],
+      "id": "649d046b-f328-42af-b65e-cb66a4c82602",
+      "name": "Code: Build None Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  const trigger = $('Execute Workflow Trigger').first().json;\n  const skip_finalize = (typeof j.output === 'undefined');\n  return [{ json: {\n    output:        j.output || '',\n    action:        j.action || 'other',\n    routing_path:  j.routing_path || 'deterministic',\n    log_id:        j.log_id || trigger.log_id || null,\n    skip_finalize,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        500
+      ],
+      "id": "280c83bb-8b7b-45ab-b55f-42b7f7214902",
+      "name": "Code: Build Module Result"
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "IF: Mode Is Resume Pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Mode Is Resume Pending?": {
+      "main": [
+        [
+          {
+            "node": "Code: Prepare Execution from Pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Parse Classification Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Prepare Execution from Pending": {
+      "main": [
+        [
+          {
+            "node": "Switch: Pending Action Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Pending Action Type": {
+      "main": [
+        [
+          {
+            "node": "SQL: Execute Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SQL: Execute Delete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Execute Update": {
+      "main": [
+        [
+          {
+            "node": "Code: Update Success Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Update Success Message": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Pending (Confirmed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Execute Delete": {
+      "main": [
+        [
+          {
+            "node": "Code: Delete Success Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Delete Success Message": {
+      "main": [
+        [
+          {
+            "node": "SQL: Finalize Pending (Confirmed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Finalize Pending (Confirmed)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse Classification Input": {
+      "main": [
+        [
+          {
+            "node": "Switch: Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Route by Action": {
+      "main": [
+        [
+          {
+            "node": "SQL: Find Contact (Det)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Expand New Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build Search SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build Count SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Build None Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Find Contact (Det)": {
+      "main": [
+        [
+          {
+            "node": "Code: Route by Match Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Route by Match Count": {
+      "main": [
+        [
+          {
+            "node": "Switch: Match Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Match Count": {
+      "main": [
+        [
+          {
+            "node": "Code: Not Found Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF: Action is Update?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Many Matches Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Not Found Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Many Matches Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Action is Update?": {
+      "main": [
+        [
+          {
+            "node": "IF: Has Update Fields?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: Stage Delete Params",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Has Update Fields?": {
+      "main": [
+        [
+          {
+            "node": "Code: Stage Update Params",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code: No Fields To Update Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: No Fields To Update Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Stage Update Params": {
+      "main": [
+        [
+          {
+            "node": "SQL: Stage Pending Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Stage Delete Params": {
+      "main": [
+        [
+          {
+            "node": "SQL: Stage Pending Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Stage Pending Action": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Confirmation Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Confirmation Payload": {
+      "main": [
+        [
+          {
+            "node": "HTTP: Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP: Send Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Expand New Contacts": {
+      "main": [
+        [
+          {
+            "node": "SQL: Create Contact (Det)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Create Contact (Det)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Create Summary Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Create Summary Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Search SQL": {
+      "main": [
+        [
+          {
+            "node": "SQL: Search Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Search Contacts": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Search Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Search Result": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Count SQL": {
+      "main": [
+        [
+          {
+            "node": "SQL: Count Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL: Count Contacts": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Count Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Count Result": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build None Message": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
