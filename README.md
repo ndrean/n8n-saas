@@ -23,7 +23,7 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
                     ▼           ▼           ▼
               ┌──────────┐ ┌────────┐ ┌──────────┐
               │ contacts  │ │ todos  │ │  data    │
-              │ (nl2sql)  │ │        │ │ (export) │
+              │ (nl2sql)  │ │(nl2sql)│ │ (export) │
               └──────────┘ └────────┘ └──────────┘
                     │           │           │
                     └───────────┼───────────┘
@@ -34,16 +34,17 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
                    └─────────────────────────┘
 ```
 
-### Workflows (6 active)
+### Workflows (7 active)
 
 | ID | Name | Role |
 |----|------|------|
 | `mAst3rIngestCRM01` | Master: Ingest & Route | Entry point: Telegram + HTTP webhook, classification, dispatch |
 | `cNtRoutrNL2SQL01` | contact-router-nl2sql | Contacts module: CRUD + NL2SQL search/count |
-| `t0d0R0ut3rCRM7q1` | todo-router | Todos module: create, search, count, delete |
+| `t0d0R0ut3rCRM7q1` | todo-router | Todos module: create, list (NL2SQL), complete, update, delete |
 | `dAtAExP0rtCRM7q1` | data-router | Data export module |
 | `f1nAndRep1yCRM7q` | Sub: Finalize & Reply | Shared subworkflow: log result + send Telegram reply |
-| `eH4nd1erCRM7x2Qp` | Error Handler | Error workflow: notify user on failure |
+| `eH4nd1erCRM7x2Qp` | Error Handler | Error workflow: log error to DB + notify user |
+| `adm1nPr0vCRM7q01` | Admin Provision | Tenant provisioning + activate/deactivate (bearer auth) |
 
 ### Model stack
 
@@ -51,7 +52,8 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
 |-------|-------|---------|
 | Classification (primary) | Mistral Small (`mistral-small-latest`) | Intent extraction, action routing |
 | Classification (fallback) | Mistral Large (`open-mistral-nemo`) | Escalation when Small returns null |
-| NL2SQL generation | Codestral (`codestral-latest`) | SQL generation for search/count |
+| NL2SQL generation | Codestral (`codestral-latest`) | SQL generation for search/count/list |
+| Help responses | Mistral Small | Channel-aware (markdown for HTTP, plain text for Telegram) |
 | Audio transcription | Whisper (`small`, local CPU) | Voice message → text |
 | Local LLM (optional) | Ollama `qwen2.5:7b` | Used by contact-router for extraction prompt |
 
@@ -59,7 +61,7 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
 
 ```
 .
-├── docker-compose.yml              # postgres, n8n, whisper-asr
+├── docker-compose.yml              # postgres, n8n, whisper-asr, prometheus, grafana
 ├── .env                            # credentials, model config
 ├── init-scripts/
 │   ├── init.sql                    # global_registry, roles, provisioning functions
@@ -79,17 +81,19 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
 │   │   ├── build-contact-router.js # → contact-router-nl2sql.json
 │   │   ├── build-todo-router.js    # → todo-router.json
 │   │   ├── build-data-router.js    # → data-router.json
+│   │   ├── build-admin.js          # → admin-provision.json
+│   │   ├── build-error-handler.js  # → error-handler.json
 │   │   ├── check-contracts.js      # registry↔builder field validation
 │   │   └── deploy.sh               # build → import → publish → restart → activate
 │   └── workflows/                  # generated JSON (do not edit by hand)
-│       ├── master-router.json
-│       ├── contact-router-nl2sql.json
-│       ├── todo-router.json
-│       ├── data-router.json
-│       ├── error-handler.json
-│       └── finalize-and-reply.json
-└── scripts/
-    └── refresh-tunnel.sh           # localtunnel + Telegram webhook re-registration
+├── scripts/
+│   ├── refresh-tunnel.sh           # localtunnel + Telegram webhook re-registration
+│   └── test-api.sh                 # smoke tests against the HTTP gateway
+├── prometheus/
+│   └── prometheus.yml              # scrape config for n8n /metrics
+└── grafana/
+    └── dashboards/
+        └── n8n-dashboard.json      # exported Grafana dashboard (8 panels)
 ```
 
 ## Getting started
@@ -98,22 +102,57 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
 # 1. Start services
 docker compose up -d
 
-# 2. Provision a tenant
-curl -X POST "http://localhost:5678/webhook-test/admin-provision-portal" \
-  -H "Content-Type: application/json" \
+# 2. Deploy all workflows
+./n8n/scripts/deploy.sh
+
+# 3. Provision a tenant
+curl -X POST http://localhost:5678/webhook/admin-provision \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: bearer MyAuthToken' \
   -d '{
-    "telegram_chat_id": "7363939976",
     "tenant_id": "acme_corp",
     "company_name": "Acme Corporation",
-    "ai_mode": "Strict"
+    "telegram_chat_id": "7363939976"
   }'
-
-# 3. Deploy all workflows
-./n8n/scripts/deploy.sh
 
 # 4. Start the HTTPS tunnel (needed for Telegram webhook)
 ./scripts/refresh-tunnel.sh
 ```
+
+## Admin API
+
+### Provision a tenant
+
+```sh
+curl -X POST http://localhost:5678/webhook/admin-provision \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: bearer <ADMIN_TOKEN>' \
+  -d '{
+    "tenant_id": "acme_corp",
+    "company_name": "Acme Corporation",
+    "telegram_chat_id": "7363939976"
+  }'
+```
+
+Creates the tenant schema, tables (contacts, todos, invoices, execution_logs), grants, and maps the user. Returns `{"success": true, "schema_name": "customer_acme_corp", ...}`.
+
+### Activate / deactivate a tenant
+
+```sh
+# Deactivate (tenant is locked out immediately)
+curl -X POST http://localhost:5678/webhook/admin-tenant-toggle \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: bearer <ADMIN_TOKEN>' \
+  -d '{"tenant_id": "acme_corp", "active": false}'
+
+# Reactivate
+curl -X POST http://localhost:5678/webhook/admin-tenant-toggle \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: bearer <ADMIN_TOKEN>' \
+  -d '{"tenant_id": "acme_corp", "active": true}'
+```
+
+`is_active = false` blocks the tenant at the first gate in master-router — all three entry paths (Telegram, HTTP, callback) check `WHERE t.is_active = TRUE`.
 
 ## Build & deploy
 
@@ -130,6 +169,8 @@ curl -X POST "http://localhost:5678/webhook-test/admin-provision-portal" \
 ./n8n/scripts/deploy.sh build-contact-router.js
 ./n8n/scripts/deploy.sh build-todo-router.js
 ./n8n/scripts/deploy.sh build-data-router.js
+./n8n/scripts/deploy.sh build-admin.js
+./n8n/scripts/deploy.sh build-error-handler.js
 ```
 
 ### What deploy.sh does
@@ -141,31 +182,21 @@ curl -X POST "http://localhost:5678/webhook-test/admin-provision-portal" \
 5. **Restart** — `docker compose restart n8n`
 6. **Activate** — waits for `/healthz`, then `n8n update:workflow --active=true` to re-register triggers
 
-### Manual build (without deploy.sh)
+## Testing
 
 ```sh
-# Build
-docker compose exec -T n8n node /scripts/build-todo-router.js
+# Run all smoke tests (17 CRM + 5 admin tests)
+./scripts/test-api.sh
 
-# Import
-docker compose exec -T n8n n8n import:workflow --input=/workflows/todo-router.json
+# Verbose mode (show full response on failure)
+./scripts/test-api.sh --verbose
 
-# Publish + activate
-docker compose exec -T n8n n8n publish:workflow --id=t0d0R0ut3rCRM7q1
-docker compose restart n8n
-# wait for healthz, then:
-docker compose exec -T n8n n8n update:workflow --id=t0d0R0ut3rCRM7q1 --active=true
+# Filter by name
+./scripts/test-api.sh --filter help
+./scripts/test-api.sh --filter admin
 ```
 
-## Create tenant / user
-
-```sh
-docker compose exec -T postgres psql -U postgres_admin -d app_workspace -c "
-  SELECT global_registry.provision_new_tenant('new_corp', 'New Corporation');
-  INSERT INTO global_registry.user_mappings (tenant_id, user_identifier, platform)
-  VALUES ('new_corp', '1234567890', 'telegram');
-"
-```
+The test suite covers: contacts (search, count, mutation blocking), todos (create, list, date filtering, update blocking, complete), help (3 variants), routing (none, data export), auth (unknown user rejection), and admin (provision, deactivate, lockout verification, reactivate).
 
 ## Adding a new workflow module
 
@@ -192,12 +223,10 @@ docker compose exec -T postgres psql -U postgres_admin -d app_workspace -c "
 
 ```sql
 INSERT INTO global_registry.module_registry
-  (workflow_name, workflow_id, action, description, params_schema)
+  (workflow_name, workflow_id, action, params_schema)
 VALUES
-  ('<module>', '<WORKFLOW_ID>', 'search', 'Search <module>',
-   '[{"name":"search_field","hint":"value to search for"}]'),
-  ('<module>', '<WORKFLOW_ID>', 'create', 'Create a <module> entry',
-   '[{"name":"field_name","hint":"the value to set"}]');
+  ('<module>', '<WORKFLOW_ID>', 'search',
+   '{"required":[{"name":"search_field","hint":"value to search for"}],"optional":[]}');
 ```
 
 The `params_schema` drives both the LLM extraction prompt (master-router reads it dynamically) and the contract check validation.
@@ -228,7 +257,7 @@ node('Execute Workflow Trigger', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
 // ... your nodes ...
 
 // Final output node must produce: { output, action, routing_path, log_id, skip_finalize }
-write('/workflows/<module>-router.json', WORKFLOW_ID, '<module>-router');
+write('<WORKFLOW_ID>', '<module>-router', '/workflows/<module>-router.json');
 ```
 
 ### 4. Wire into deploy.sh
@@ -276,6 +305,11 @@ curl -s -X POST http://localhost:5678/webhook/crm-api \
 curl -s -X POST http://localhost:5678/webhook/crm-api \
   -H 'Content-Type: application/json' \
   -d '{"user_id":"7363939976","text":"combien de contacts"}' | jq .
+
+# Help
+curl -s -X POST http://localhost:5678/webhook/crm-api \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"7363939976","text":"aide"}' | jq .
 ```
 
 Mutations (update/delete) are blocked on the HTTP channel — they require Telegram inline-keyboard confirmation.
@@ -311,6 +345,71 @@ curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
 curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq .
 ```
 
+## Observability
+
+### Stack
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| Grafana | `localhost:3000` | Dashboards (login: `admin` / `ADMIN_TOKEN`) |
+| Prometheus | `localhost:9090` | Scrapes n8n `/metrics` every 15s |
+| n8n `/metrics` | `localhost:5678/metrics` | Prometheus-format workflow metrics |
+
+### Data sources in Grafana
+
+| Source | What it provides |
+|--------|-----------------|
+| **Postgres** | Business metrics: cost per hour, requests per module, error rate, generated SQL |
+| **Prometheus** | Infrastructure metrics: execution rate, average duration, failed executions, CPU usage |
+
+### Dashboard (8 panels)
+
+Exported to `grafana/dashboards/n8n-dashboard.json`. Import via Grafana UI: Dashboards → New → Import.
+
+| Panel | Source | Query |
+|-------|--------|-------|
+| Cost per hour | Postgres | `date_trunc('hour', logged_at)` + token pricing |
+| Requests per module | Postgres | `date_trunc('hour', logged_at)` grouped by module |
+| Error rate | Postgres | `COUNT(*) FILTER (WHERE status = 'error')` |
+| Execution by module | Postgres | Bar chart, `DATE(logged_at)` grouped by module |
+| Execution rate | Prometheus | `sum(rate(n8n_workflow_execution_duration_seconds_sum[$__rate_interval]))` |
+| Average duration | Prometheus | `sum(rate(..._sum)) / sum(rate(..._count))` |
+| Failed executions | Prometheus | `rate(..._count{status="failed"}[$__rate_interval])` |
+| CPU usage | Prometheus | `rate(n8n_process_cpu_seconds_total[$__rate_interval])` |
+
+### execution_logs (job state table)
+
+Every request gets a row at ingestion. Columns updated throughout the pipeline:
+
+| Column | When | Source |
+|--------|------|--------|
+| `raw_input`, `channel`, `triggered_by` | Ingestion | `SQL: Log & Load Registry` |
+| `router_model`, `prompt_tokens`, `total_tokens` | After classification | `SQL: Update Log Tokens` |
+| `output`, `action`, `routing_path`, `completed_at` | After module execution | `SQL: Finalize Log` |
+| `error_message`, `error_node` | On workflow error | Error Handler → `SQL: Log Error` |
+| `generated_sql` | NL2SQL queries | `SQL: Log Generated SQL` |
+| `status`, `proposed_params` | Mutation confirmation flow | `SQL: Stage Pending Action` |
+
+### Cost report
+
+```sql
+-- Cost per tenant per day (last 30 days)
+SELECT * FROM global_registry.cost_report(30);
+
+-- Total spend
+SELECT tenant_id, SUM(estimated_cost_usd) FROM global_registry.cost_report(30) GROUP BY tenant_id;
+```
+
+### Grafana SQL tips
+
+Use Grafana time range variables to sync with the dashboard time picker:
+
+```sql
+WHERE logged_at BETWEEN $__timeFrom() AND $__timeTo()
+```
+
+Use `date_trunc('hour', ...)` for time series panels (not `DATE()` which pins to midnight UTC).
+
 ## Dev inspection commands
 
 ### Postgres
@@ -321,7 +420,7 @@ docker exec -it app-postgres psql -U postgres_admin -d app_workspace
 
 # List tenants
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
-  "SELECT tenant_id, company_name, schema_name FROM global_registry.tenants;"
+  "SELECT tenant_id, company_name, schema_name, is_active FROM global_registry.tenants;"
 
 # List contacts for a tenant
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
@@ -329,16 +428,16 @@ docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
 
 # List todos for a tenant
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
-  "SELECT id, subject, due_date, status, contact_name FROM customer_acme_corp.todos;"
+  "SELECT id, subject, due_date, done, created_by FROM customer_acme_corp.todos;"
 
-# Execution logs (recent)
+# Execution logs (recent, with new columns)
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
-  "SELECT id, module, action, routing_path, router_model, total_tokens, created_at
-   FROM customer_acme_corp.execution_logs ORDER BY created_at DESC LIMIT 10;"
+  "SELECT id, action, routing_path, router_model, output, error_message, generated_sql, completed_at
+   FROM customer_acme_corp.execution_logs ORDER BY logged_at DESC LIMIT 10;"
 
 # Module registry (what master-router dispatches)
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
-  "SELECT workflow_name, action, workflow_id, description FROM global_registry.module_registry ORDER BY workflow_name, action;"
+  "SELECT workflow_name, action, workflow_id FROM global_registry.module_registry ORDER BY workflow_name, action;"
 
 # User mappings
 docker compose exec postgres psql -U postgres_admin -d app_workspace -c \
@@ -356,18 +455,14 @@ docker compose exec postgres psql -U n8n_router -d app_workspace -c \
 docker compose exec -T n8n n8n export:workflow --all 2>/dev/null | \
   python3 -c "import json,sys; [print(f\"{w['id']} | active={w.get('active',False)} | {w['name']}\") for w in json.load(sys.stdin)]"
 
-# Export a single workflow
-docker compose exec -T n8n n8n export:workflow --id=mAst3rIngestCRM01 --output=/tmp/debug.json
-
 # Check n8n health
 docker compose exec -T n8n wget -q -O - http://localhost:5678/healthz
 
+# n8n Prometheus metrics
+curl -s http://localhost:5678/metrics | head -20
+
 # n8n logs (live)
 docker compose logs -f n8n
-
-# Per-node execution timing (replace <ID> with execution ID from n8n UI)
-docker compose exec postgres psql -U postgres_admin -d app_workspace -t -A -c \
-  "SELECT data FROM execution_data WHERE \"executionId\"='<ID>';" > /tmp/exec.json
 ```
 
 ### Ollama
@@ -411,6 +506,8 @@ docker compose exec -T postgres psql -U postgres_admin -d app_workspace < ./init
 
 - **Port binding**: all services bound to `127.0.0.1` — not exposed to the internet
 - **Tenant isolation**: each tenant gets its own Postgres schema; `n8n_router` role has CRUD only within tenant schemas, SELECT-only on `global_registry`
-- **NL2SQL sandboxing**: `n8n_nl2sql_ro` role has SELECT-only on contacts with `statement_timeout=3s`; generated SQL is validated (SELECT-only, single-statement, table allowlist) before execution
+- **Todo ownership**: `created_by` column ensures users only see/modify their own todos within a shared tenant
+- **NL2SQL sandboxing**: generated SQL is validated (SELECT-only, single-statement, ownership filter required) before execution
+- **Admin API**: bearer token auth via `ADMIN_TOKEN` env var
 - **HTTP API**: mutations blocked on HTTP channel; optional `X-API-Key` auth via `HTTP_API_KEY` env var
-- **Production**: add nginx/traefik to proxy only `/webhook/*` paths to n8n:5678, block UI access
+- **Production**: add Traefik to proxy only `/webhook/*` paths to n8n:5678, block UI access
