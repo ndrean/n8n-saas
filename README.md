@@ -89,7 +89,7 @@ graph TB
 
 ```
 .
-├── docker-compose.yml              # postgres, n8n, whisper-asr, prometheus, grafana
+├── docker-compose.yml              # traefik, postgres, redis, n8n, whisper-asr, prometheus, grafana
 ├── .env                            # credentials, model config
 ├── init-scripts/
 │   ├── init.sql                    # global_registry, roles, provisioning functions
@@ -117,6 +117,8 @@ graph TB
 ├── scripts/
 │   ├── refresh-tunnel.sh           # localtunnel + Telegram webhook re-registration
 │   └── test-api.sh                 # smoke tests against the HTTP gateway
+├── traefik/
+│   └── traefik.yml                 # reverse proxy config (TLS, routing rules)
 ├── prometheus/
 │   └── prometheus.yml              # scrape config for n8n /metrics
 └── grafana/
@@ -278,7 +280,7 @@ node('Execute Workflow Trigger', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
     { name: 'mode' }, { name: 'tenant_schema' }, { name: 'chat_id' },
     { name: 'log_id' }, { name: 'processed_text' }, { name: 'proposed_params' },
     { name: 'pending_log_id' }, { name: 'callback_query_id' },
-    { name: 'workflow' }, { name: 'action' }, { name: 'params' },
+    { name: 'workflow' }, { name: 'action' }, { name: 'params' }, { name: 'channel' },
   ]},
 }, [400, 400]);
 
@@ -324,7 +326,7 @@ The master-router picks up new modules automatically via the registry query — 
 ## HTTP API
 
 ```sh
-# Search (read-only queries work)
+# Search
 curl -s -X POST http://localhost:5678/webhook/crm-api \
   -H 'Content-Type: application/json' \
   -d '{"user_id":"7363939976","text":"cherche Marie"}' | jq .
@@ -340,7 +342,26 @@ curl -s -X POST http://localhost:5678/webhook/crm-api \
   -d '{"user_id":"7363939976","text":"aide"}' | jq .
 ```
 
-Mutations (update/delete) are blocked on the HTTP channel — they require Telegram inline-keyboard confirmation.
+### Mutations (2-step confirmation)
+
+Mutations (update/delete) require a confirmation step on both HTTP and Telegram channels.
+
+```sh
+# Step 1: request the mutation → returns pending_id
+RESP=$(curl -s -X POST http://localhost:5678/webhook/crm-api \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"7363939976","text":"modifie le téléphone de Marie à 0611111111"}')
+# → {"output":"Confirmez-vous...","pending_id":"uuid","action":"pending"}
+
+# Step 2: confirm (or reject)
+PENDING_ID=$(echo "$RESP" | jq -r .pending_id)
+curl -s -X POST http://localhost:5678/webhook/crm-confirm \
+  -H 'Content-Type: application/json' \
+  -d "{\"user_id\":\"7363939976\",\"pending_id\":\"$PENDING_ID\",\"decision\":\"confirm\"}" | jq .
+# → {"output":"Contact modifié...","action":"update"}
+```
+
+On Telegram, the same flow uses inline keyboard buttons instead of `/crm-confirm`.
 
 Optional auth: set `HTTP_API_KEY` in `.env` to a long random string, then pass `X-API-Key: <value>` header.
 
@@ -537,5 +558,5 @@ docker compose exec -T postgres psql -U postgres_admin -d app_workspace < ./init
 - **Todo ownership**: `created_by` column ensures users only see/modify their own todos within a shared tenant
 - **NL2SQL sandboxing**: generated SQL is validated (SELECT-only, single-statement, ownership filter required) before execution
 - **Admin API**: bearer token auth via `ADMIN_TOKEN` env var
-- **HTTP API**: mutations blocked on HTTP channel; optional `X-API-Key` auth via `HTTP_API_KEY` env var
-- **Production**: add Traefik to proxy only `/webhook/*` paths to n8n:5678, block UI access
+- **HTTP API**: mutations require 2-step confirmation (pending → confirm/reject); optional `X-API-Key` auth via `HTTP_API_KEY` env var
+- **Traefik**: reverse proxy routes only `/webhook/*` and `/grafana/*` — n8n UI blocked from external access. Self-signed TLS for dev, Let's Encrypt for production (`DOMAIN` in `.env`)
