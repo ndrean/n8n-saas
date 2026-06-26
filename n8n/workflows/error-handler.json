@@ -10,7 +10,7 @@
         100,
         300
       ],
-      "id": "0dda2a69-fd09-4e0f-ab17-a97b0d129e27",
+      "id": "17c47b02-7048-4b6d-a02d-72ae331b7fb2",
       "name": "Error Trigger"
     },
     {
@@ -23,7 +23,7 @@
         320,
         300
       ],
-      "id": "dd932a89-c063-48ec-9647-2cf69b17e2d1",
+      "id": "96fc3e49-238f-4796-a642-afc7afe8faf4",
       "name": "Code: Extract Error Context"
     },
     {
@@ -37,7 +37,7 @@
           },
           "conditions": [
             {
-              "id": "dd4f4b5f-3a47-4a43-9139-d50b7e2099dc",
+              "id": "e9dfe502-47f0-47d2-9ecf-f6da5eb01027",
               "leftValue": "={{ !!$json.log_id && !!$json.tenant_schema }}",
               "rightValue": true,
               "operator": {
@@ -56,7 +56,7 @@
         540,
         300
       ],
-      "id": "49afd1df-e0cd-4bb7-bc47-7b795e28c931",
+      "id": "5f517e9c-6049-4044-af9a-e7156f44e755",
       "name": "IF: Has Log ID?"
     },
     {
@@ -73,7 +73,7 @@
         760,
         200
       ],
-      "id": "3bc41878-ba42-4fda-8994-4125fa83412c",
+      "id": "1f175f71-6747-4fb3-8dc6-425c3cb6f62e",
       "name": "SQL: Log Error",
       "continueOnFail": true,
       "credentials": {
@@ -94,7 +94,7 @@
           },
           "conditions": [
             {
-              "id": "b5a4ac7e-ee4a-47cf-b93f-ca264f401f9c",
+              "id": "1aaa2929-1d35-477a-a4c4-cff3e7060d64",
               "leftValue": "={{ !!$json.chat_id }}",
               "rightValue": true,
               "operator": {
@@ -113,7 +113,7 @@
         760,
         400
       ],
-      "id": "34c8a2fc-a556-43d4-ae08-22425f616863",
+      "id": "c7e3ec20-0a78-41cc-95e6-a35fddaf1ad4",
       "name": "IF: Has Chat ID?"
     },
     {
@@ -129,8 +129,11 @@
         980,
         400
       ],
-      "id": "baae7530-1d96-457e-8736-a4c8cc510eae",
+      "id": "c30ef13e-680b-4c53-9df3-e91ca0237f05",
       "name": "Send Error Notice",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "credentials": {
         "telegramApi": {
           "id": "EH5l7joevsd9xcwW",

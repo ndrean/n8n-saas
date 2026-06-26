@@ -38,6 +38,9 @@
             },
             {
               "name": "params"
+            },
+            {
+              "name": "channel"
             }
           ]
         }
@@ -48,7 +51,7 @@
         400,
         400
       ],
-      "id": "7ec0e380-cbae-4ad8-a538-edd219ad91f9",
+      "id": "ea932bb8-7086-47ac-9c4c-1e08fdfb3f9e",
       "name": "Execute Workflow Trigger"
     },
     {
@@ -62,7 +65,7 @@
           },
           "conditions": [
             {
-              "id": "c5e42364-3896-4ba3-9ce0-44d325ef616e",
+              "id": "482efafc-0136-41cf-a6fc-0114161e8c81",
               "leftValue": "={{ $json.mode }}",
               "rightValue": "resume_pending",
               "operator": {
@@ -81,7 +84,7 @@
         620,
         400
       ],
-      "id": "91f6c05f-aab4-4fe3-882f-bd9924ead4e7",
+      "id": "15ac7e0c-76ee-4495-a0c6-4685b473f4a2",
       "name": "IF: Mode Is Resume Pending?"
     },
     {
@@ -94,7 +97,7 @@
         820,
         200
       ],
-      "id": "e805b738-1a98-463d-aaa1-0a84dfd19db6",
+      "id": "2ecfcb09-a51e-4a94-8082-d1e483ca639b",
       "name": "Code: Build Resume Stub"
     },
     {
@@ -107,7 +110,7 @@
         820,
         500
       ],
-      "id": "c472f71f-0847-437f-9ba2-a22cfb6e7061",
+      "id": "2751e94a-d97b-493d-a4ba-be2f69428349",
       "name": "Code: Parse Classification Input"
     },
     {
@@ -122,7 +125,7 @@
         1040,
         500
       ],
-      "id": "48e45816-607d-49b3-b8e9-603fa0b663f6",
+      "id": "f5d5a188-4516-4e5a-8a27-ccbffa5a2ff9",
       "name": "SQL: Fetch Tenant Data",
       "credentials": {
         "postgres": {
@@ -141,7 +144,7 @@
         1260,
         500
       ],
-      "id": "26fa9314-1649-4516-8ae4-ec78c7c702e6",
+      "id": "89e7edbd-b064-4563-b430-d7a613428aa3",
       "name": "Code: Build Dump Message"
     },
     {
@@ -154,7 +157,7 @@
         1480,
         400
       ],
-      "id": "c41037eb-3a6b-4080-a9f0-079e167b3cfc",
+      "id": "5bc0aa93-998d-4cb8-a798-f7a9837fc986",
       "name": "Code: Build Module Result"
     }
   ],
@@ -235,7 +238,8 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "eH4nd1erCRM7x2Qp"
   },
   "pinData": {}
 }

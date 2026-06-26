@@ -38,6 +38,9 @@
             },
             {
               "name": "params"
+            },
+            {
+              "name": "channel"
             }
           ]
         }
@@ -48,7 +51,7 @@
         400,
         400
       ],
-      "id": "73219c81-30d1-4abf-9173-7e46c03b8290",
+      "id": "175d33b8-6f95-4ccc-8a69-d6267d6c2ca8",
       "name": "Execute Workflow Trigger"
     },
     {
@@ -62,7 +65,7 @@
           },
           "conditions": [
             {
-              "id": "c235b652-b36f-42e8-a557-b2639192fef2",
+              "id": "864739c3-d7da-4f89-8606-2a0296ccb148",
               "leftValue": "={{ $json.mode }}",
               "rightValue": "resume_pending",
               "operator": {
@@ -81,7 +84,7 @@
         620,
         400
       ],
-      "id": "d9850895-54d6-4667-b388-a37d1a7d2190",
+      "id": "56e03a11-d567-4720-ad08-28a1e00f3992",
       "name": "IF: Mode Is Resume Pending?"
     },
     {
@@ -94,7 +97,7 @@
         820,
         100
       ],
-      "id": "069e8917-f95d-4402-87c9-bc7959234b04",
+      "id": "3cb61704-0561-4125-b540-123b1117af4e",
       "name": "Code: Prepare Execution from Pending"
     },
     {
@@ -111,7 +114,7 @@
         1040,
         0
       ],
-      "id": "13dc8245-426a-4c44-a761-06352cd8c2dd",
+      "id": "9750f2f0-7c15-425b-8210-74b071f1d15e",
       "name": "SQL: Execute Update",
       "credentials": {
         "postgres": {
@@ -130,13 +133,13 @@
         1260,
         0
       ],
-      "id": "69d5c8a8-20c4-43b6-a99d-3c2176645999",
+      "id": "600c59cd-f852-470c-b9d2-59810231f5db",
       "name": "Code: Update Success Message"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, $4::bigint AS callback_query_id;",
+        "query": "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, NULLIF($4,'')::bigint AS callback_query_id;",
         "options": {
           "queryReplacement": "={{ [ $('Code: Prepare Execution from Pending').first().json.pending_log_id, $json.output, $('Code: Prepare Execution from Pending').first().json.chat_id, $('Code: Prepare Execution from Pending').first().json.callback_query_id ] }}"
         }
@@ -147,7 +150,7 @@
         1480,
         0
       ],
-      "id": "102f9a84-d66a-4779-a0fc-8a3c2065770c",
+      "id": "ec0d07cf-4810-42a7-a15a-98284b982dcd",
       "name": "SQL: Finalize Pending (Confirmed)",
       "credentials": {
         "postgres": {
@@ -166,7 +169,7 @@
         1700,
         0
       ],
-      "id": "7369722d-867d-4bad-b58c-0d0deb0ce128",
+      "id": "ab5eb91c-7115-4db8-9a2c-6610a4186ff3",
       "name": "Code: Build Confirmed Result"
     },
     {
@@ -179,7 +182,7 @@
         820,
         500
       ],
-      "id": "f28da2fa-acce-47e5-98e5-7733304d638e",
+      "id": "a26039e7-ad3c-4f5c-90a5-077df689e7e6",
       "name": "Code: Parse Classification Input"
     },
     {
@@ -196,7 +199,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "fbca0afc-22fc-40d4-932c-af1b5180b707",
+                    "id": "fc423064-8ab8-4e31-8e04-4871bfe64633",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "create",
                     "operator": {
@@ -220,7 +223,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "78d3eb63-5f90-41bc-a2be-ab813387ae81",
+                    "id": "e6611f82-b72c-40bb-ade2-5095ad81fd07",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "complete",
                     "operator": {
@@ -244,7 +247,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "8c036143-b5ce-4257-9fa9-cd7e7aaf5beb",
+                    "id": "79ef9c6b-e13d-4041-b6ad-e4e2d511133b",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "list",
                     "operator": {
@@ -268,7 +271,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "0dacd564-ee79-4438-8a97-fe38f6477cf6",
+                    "id": "748b8acf-e162-4e76-b7b6-b5618d8bf94e",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "delete",
                     "operator": {
@@ -292,7 +295,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "28539155-8394-4908-aa15-e8788fe1b60b",
+                    "id": "dc72ed98-5843-4c5e-912a-38cef3b5cdfe",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "update",
                     "operator": {
@@ -316,7 +319,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6a1d732b-1770-4738-8388-f7f6fdfad159",
+                    "id": "2889f3fd-0d70-4f79-aec8-9dc911f3ac3d",
                     "leftValue": "={{ $json.action }}",
                     "rightValue": "none",
                     "operator": {
@@ -342,7 +345,7 @@
         1040,
         500
       ],
-      "id": "5fc1dccd-24d4-4afb-862a-fd4003f4d1d0",
+      "id": "82668048-922a-4198-888d-3b706253cef6",
       "name": "Switch: Route by Action"
     },
     {
@@ -359,7 +362,7 @@
         1260,
         200
       ],
-      "id": "45488281-aa93-48ad-8b4d-ba50b9890506",
+      "id": "bffbb9d7-a9ef-4edc-ab99-f480653a117d",
       "name": "SQL: Create Todo",
       "credentials": {
         "postgres": {
@@ -378,7 +381,7 @@
         1480,
         200
       ],
-      "id": "82582ae6-9680-4b65-9112-58d958ae81b8",
+      "id": "65ed6ff3-9bce-4f62-a5b8-d967c2de8a8d",
       "name": "Code: Build Create Message"
     },
     {
@@ -391,7 +394,7 @@
         1260,
         380
       ],
-      "id": "0c45ae97-5ace-4b4b-82f8-220a7a6d9afa",
+      "id": "15104732-598c-4631-b1e6-64a4be93c5af",
       "name": "Code: Build Complete SQL"
     },
     {
@@ -408,7 +411,7 @@
         1480,
         380
       ],
-      "id": "a0810234-45d2-4580-8e60-dc341d71e573",
+      "id": "6bb64a94-d80d-40c6-ae9a-56c411d91177",
       "name": "SQL: Complete Todo",
       "alwaysOutputData": true,
       "credentials": {
@@ -428,7 +431,7 @@
         1700,
         380
       ],
-      "id": "8474e65f-3fda-4ca1-bf68-90a1ab7bae65",
+      "id": "f3bc4758-2904-447a-907b-a3263966c011",
       "name": "Code: Build Complete Message"
     },
     {
@@ -441,7 +444,7 @@
         1260,
         560
       ],
-      "id": "b938c909-a2f7-4a90-99d1-b44c43d8bc65",
+      "id": "4b9685ac-74c6-4a01-a330-194086108cd4",
       "name": "Code: Build List SQL Prompt"
     },
     {
@@ -472,7 +475,7 @@
         1480,
         560
       ],
-      "id": "4a1c4d56-d4dd-4360-869a-79516725e7cd",
+      "id": "6eac1108-7215-4f51-833f-e2f7af6a4c33",
       "name": "HTTP: Generate List SQL"
     },
     {
@@ -485,7 +488,7 @@
         1700,
         560
       ],
-      "id": "d5b51514-6468-4f14-a404-267e1774b638",
+      "id": "8cbfd635-827d-4a5e-b51e-6f23ef4b002d",
       "name": "Code: Validate List SQL"
     },
     {
@@ -499,7 +502,7 @@
           },
           "conditions": [
             {
-              "id": "3f9dd668-787f-4b6e-8c71-efb52342c5b2",
+              "id": "4b49d0a9-343b-4a34-97bb-94090918c6f8",
               "leftValue": "={{ $json.valid }}",
               "rightValue": true,
               "operator": {
@@ -518,7 +521,7 @@
         1920,
         560
       ],
-      "id": "826be4dd-d31b-4f79-94be-0f82df3d257b",
+      "id": "110ba68a-7c41-405b-854a-3fba891cb2f5",
       "name": "IF: List SQL Valid?"
     },
     {
@@ -531,7 +534,7 @@
         2140,
         660
       ],
-      "id": "1acb6aa7-e65e-47ce-a19c-afefbbd0cdf6",
+      "id": "d6f9d1ef-0eab-4aa9-9778-6b55ff27ce8b",
       "name": "Code: List SQL Rejected"
     },
     {
@@ -546,7 +549,7 @@
         2140,
         480
       ],
-      "id": "7713d3f4-cfc3-43fe-804e-ae4e1490db37",
+      "id": "1e096ace-192f-44ed-bde5-bbfd0ce9c5a2",
       "name": "SQL: Execute List Query",
       "alwaysOutputData": true,
       "credentials": {
@@ -570,7 +573,7 @@
         2140,
         400
       ],
-      "id": "b3a68661-e1a8-49cb-8225-d42533ee8b35",
+      "id": "40ed3d55-42a2-4840-8364-602bd106b61b",
       "name": "SQL: Log Generated SQL",
       "continueOnFail": true,
       "credentials": {
@@ -590,7 +593,7 @@
         2360,
         480
       ],
-      "id": "fe8f05ab-c162-4bbb-a6fd-010b359e1ed7",
+      "id": "3e4ed0b4-668c-4970-baab-130e1fb33cdc",
       "name": "Code: Build List Message"
     },
     {
@@ -603,7 +606,7 @@
         1260,
         740
       ],
-      "id": "e414ec46-812a-4959-8a61-cd2693dbf9c9",
+      "id": "d6570e92-41cb-4672-a2e3-f35f98fd71c6",
       "name": "Code: Build Delete SQL"
     },
     {
@@ -620,7 +623,7 @@
         1480,
         740
       ],
-      "id": "d02b8786-aa8b-43fd-b61a-19d2f1718207",
+      "id": "8faeb6a5-6d56-4ba2-bde1-0192effb36e5",
       "name": "SQL: Delete Todo",
       "alwaysOutputData": true,
       "credentials": {
@@ -640,7 +643,7 @@
         1700,
         740
       ],
-      "id": "130954c7-1267-44ef-aafb-2e02f56d1719",
+      "id": "1579c698-9660-4ec8-9239-53d519677c2c",
       "name": "Code: Build Delete Message"
     },
     {
@@ -657,7 +660,7 @@
         1260,
         1100
       ],
-      "id": "e6c48ffb-cc89-4027-96fa-c83a33e959dd",
+      "id": "f986c8f9-0fbf-461c-b072-de6823d7e98c",
       "name": "SQL: Find Todo",
       "alwaysOutputData": true,
       "credentials": {
@@ -677,7 +680,7 @@
         1480,
         1100
       ],
-      "id": "510e0b09-585a-4d4f-ae46-f1234f2a6835",
+      "id": "1f74d851-8422-4cb7-8b54-77768aeccc4b",
       "name": "Code: Route Update by Match Count"
     },
     {
@@ -694,7 +697,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "3e6c547c-dcb4-422b-8442-845f9e046348",
+                    "id": "c0d3c5ca-ef65-4030-aa63-bded17cb5045",
                     "leftValue": "={{ $json.matchCount }}",
                     "rightValue": 0,
                     "operator": {
@@ -718,7 +721,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d68d6446-33ec-4792-a471-38edbc080b0b",
+                    "id": "181ec3b8-0b4e-43d4-943d-9bdc57ddbe52",
                     "leftValue": "={{ $json.matchCount }}",
                     "rightValue": 1,
                     "operator": {
@@ -744,7 +747,7 @@
         1700,
         1100
       ],
-      "id": "e28fb4c5-0e16-4fcd-8fda-ea626b931896",
+      "id": "8569fb21-896a-4964-a49b-a47ca4027a26",
       "name": "Switch: Update Match Count"
     },
     {
@@ -757,7 +760,7 @@
         1920,
         980
       ],
-      "id": "c917994b-f558-4a18-806d-c54aa5c28e7d",
+      "id": "ba690872-c8c3-4c98-9017-1deb44ea4f54",
       "name": "Code: Todo Not Found Message"
     },
     {
@@ -770,7 +773,7 @@
         1920,
         1220
       ],
-      "id": "a38fc0a2-19c5-4033-b444-c81055f01cbb",
+      "id": "119c9d30-7f31-4224-b738-0cb4ab97a23d",
       "name": "Code: Todo Many Matches Message"
     },
     {
@@ -784,7 +787,7 @@
           },
           "conditions": [
             {
-              "id": "512bbe2c-d399-4bd8-8f56-669da997a689",
+              "id": "d26f8a07-d3ca-4eb1-9179-601ebb45aa61",
               "leftValue": "={{ Boolean($json.new_subject || $json.new_due_date) }}",
               "rightValue": true,
               "operator": {
@@ -803,7 +806,7 @@
         1920,
         1100
       ],
-      "id": "7cd70bec-c691-4b78-a596-41f0ae9e7eef",
+      "id": "5badaf0d-4b98-4e29-b732-831cf78f8903",
       "name": "IF: Has Update Fields (Todo)?"
     },
     {
@@ -816,7 +819,7 @@
         2140,
         1200
       ],
-      "id": "73bde71a-9218-428c-9cd8-cc40175eedad",
+      "id": "05a836fd-2e44-43b9-ba6d-623c42c62aef",
       "name": "Code: No Fields To Update (Todo)"
     },
     {
@@ -829,7 +832,7 @@
         2140,
         1020
       ],
-      "id": "9ae34d0e-7f48-4587-9aec-c0b87de9a305",
+      "id": "9931d2de-13cd-4717-8df4-f6fc4fa16e5d",
       "name": "Code: Stage Todo Update Params"
     },
     {
@@ -846,7 +849,7 @@
         2360,
         1020
       ],
-      "id": "370b904b-5ad3-4666-ac83-44d3f7adda39",
+      "id": "70189e3c-75db-45a8-b84f-769e2c6e93b6",
       "name": "SQL: Stage Pending Action (Todo)",
       "credentials": {
         "postgres": {
@@ -854,6 +857,52 @@
           "name": "n8n router"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "140e2de1-bf76-4eeb-9f8b-b4d492ae3e18",
+              "leftValue": "={{ $('Execute Workflow Trigger').first().json.channel }}",
+              "rightValue": "api",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2360,
+        1120
+      ],
+      "id": "56f77a63-f6df-4834-b8dc-687759b015aa",
+      "name": "IF: Confirm Channel (Todo)?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: j.confirm_text,\n    pending_id: j.id,\n    action: 'pending',\n    routing_path: 'pending_confirmation',\n    log_id: j.id, chat_id: j.chat_id, skip_finalize: true,\n  } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2580,
+        920
+      ],
+      "id": "4e558580-9386-484a-bb1d-ee7b841061ca",
+      "name": "Code: Build API Pending Response (Todo)"
     },
     {
       "parameters": {
@@ -865,7 +914,7 @@
         2580,
         1020
       ],
-      "id": "7c37fa50-41df-4861-ab15-a63f49732e37",
+      "id": "7346e2b9-6c53-4795-883a-e0fb5fe22ccd",
       "name": "Code: Build Confirmation Payload (Todo)"
     },
     {
@@ -892,8 +941,11 @@
         2800,
         1020
       ],
-      "id": "a89736b1-1b89-4b07-bb71-96b28ab07971",
-      "name": "HTTP: Send Confirmation (Todo)"
+      "id": "5f2085a2-b824-409b-8cf1-5323f6948e04",
+      "name": "HTTP: Send Confirmation (Todo)",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -905,7 +957,7 @@
         3020,
         1020
       ],
-      "id": "8f192f3a-8ee8-4c91-9b11-231a06050f6c",
+      "id": "c76f7db6-844b-41f5-b784-aba41b1a61d5",
       "name": "Code: Build Pending Result (Todo)"
     },
     {
@@ -918,12 +970,12 @@
         1260,
         920
       ],
-      "id": "6d1c91c7-c89f-4d9b-b2cb-7fb6a39ee671",
+      "id": "1b986301-02e4-4cda-be8d-5e2c650fc97f",
       "name": "Code: Build None Message"
     },
     {
       "parameters": {
-        "jsCode": "const input = $input.first().json;\n  return [{ json: {\n    output:        input.output || '',\n    action:        input.action || 'other',\n    routing_path:  input.routing_path || 'deterministic',\n    log_id:        input.log_id || null,\n    chat_id:       input.chat_id || null,\n    skip_finalize: input.skip_finalize || false,\n  } }];"
+        "jsCode": "const input = $input.first().json;\n  const result = {\n    output:        input.output || '',\n    action:        input.action || 'other',\n    routing_path:  input.routing_path || 'deterministic',\n    log_id:        input.log_id || null,\n    chat_id:       input.chat_id || null,\n    skip_finalize: input.skip_finalize || false,\n  };\n  if (input.pending_id) result.pending_id = input.pending_id;\n  return [{ json: result }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -931,7 +983,7 @@
         2000,
         560
       ],
-      "id": "3bb1c6e0-e1f1-425c-826b-a0bb8a3a5a3b",
+      "id": "92066f7f-14e9-407b-b32d-8bedbff7bb47",
       "name": "Code: Build Module Result"
     }
   ],
@@ -1373,7 +1425,36 @@
       "main": [
         [
           {
+            "node": "IF: Confirm Channel (Todo)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Confirm Channel (Todo)?": {
+      "main": [
+        [
+          {
+            "node": "Code: Build API Pending Response (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Code: Build Confirmation Payload (Todo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build API Pending Response (Todo)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Module Result",
             "type": "main",
             "index": 0
           }
@@ -1427,7 +1508,8 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "eH4nd1erCRM7x2Qp"
   },
   "pinData": {}
 }

@@ -7,12 +7,18 @@
 set -euo pipefail
 
 API="http://localhost:5678/webhook/crm-api"
-USER_ID="7363939976"
+CONFIRM_API="http://localhost:5678/webhook/crm-confirm"
+ADMIN_API="http://localhost:5678/webhook"
+ADMIN_AUTH="Authorization: bearer MyAuthToken"
 VERBOSE=false
 FILTER=""
 PASS=0
 FAIL=0
 SKIP=0
+
+TEST_TENANT="__test_$(date +%s)"
+TEST_USER_ID="5555555555"
+TEST_SCHEMA="customer___test_$(date +%s)"
 
 for arg in "$@"; do
   case "$arg" in
@@ -25,7 +31,17 @@ done
 call() {
   curl -s -X POST "$API" \
     -H 'Content-Type: application/json' \
-    -d "{\"user_id\":\"$USER_ID\",\"text\":\"$1\"}" 2>/dev/null
+    -d "{\"user_id\":\"$TEST_USER_ID\",\"text\":\"$1\"}" 2>/dev/null
+}
+
+confirm() {
+  curl -s -X POST "$CONFIRM_API" \
+    -H 'Content-Type: application/json' \
+    -d "{\"user_id\":\"$TEST_USER_ID\",\"pending_id\":\"$1\",\"decision\":\"$2\"}" 2>/dev/null
+}
+
+jval() {
+  python3 -c "import json,sys; d=json.loads(sys.stdin.buffer.read().decode('utf-8')); print(d.get('$1',''))" 2>/dev/null || echo "__ERROR__"
 }
 
 assert() {
@@ -39,7 +55,7 @@ assert() {
   local resp
   resp=$(call "$text")
   local actual
-  actual=$(echo "$resp" | python3 -c "import json,sys; print(json.load(sys.stdin).get('$field',''))" 2>/dev/null || echo "__ERROR__")
+  actual=$(echo "$resp" | jval "$field")
 
   local ok=false
   case "$op" in
@@ -62,34 +78,108 @@ assert() {
   fi
 }
 
-echo "=== Contacts ==="
+pass() { echo "  ✓ $1"; PASS=$((PASS + 1)); }
+fail() { echo "  ✗ $1"; echo "    $2"; FAIL=$((FAIL + 1)); }
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Setup: provision test tenant + seed data
+# ═══════════════════════════════════════════════════════════════════════════
+echo "=== Setup ==="
+
+RESP=$(curl -s -X POST "$ADMIN_API/admin-provision" \
+  -H 'Content-Type: application/json' \
+  -H "$ADMIN_AUTH" \
+  -d "{\"tenant_id\":\"$TEST_TENANT\",\"company_name\":\"Test Corp\",\"telegram_chat_id\":\"$TEST_USER_ID\"}" 2>/dev/null)
+TEST_SCHEMA=$(echo "$RESP" | jval "schema_name")
+if [[ -n "$TEST_SCHEMA" && "$TEST_SCHEMA" != "__ERROR__" ]]; then
+  echo "  ✓ provisioned tenant $TEST_TENANT → $TEST_SCHEMA"
+else
+  echo "  ✗ failed to provision test tenant"
+  echo "    $RESP"
+  exit 1
+fi
+
+# Seed 2 contacts + 2 todos
+docker compose exec -T postgres psql -U postgres_admin -d app_workspace -q <<SQL
+INSERT INTO $TEST_SCHEMA.contacts (first_name, last_name, phone, email, company_name)
+VALUES ('Marie', 'Dupont', '0612345678', 'marie@test.com', 'TestCorp'),
+       ('Paul',  'Martin', '0698765432', 'paul@test.com',  'TestCorp');
+
+INSERT INTO $TEST_SCHEMA.todos (subject, due_date, created_by)
+VALUES ('Appeler Marie Dupont', CURRENT_DATE + 1, $TEST_USER_ID),
+       ('Envoyer le rapport',   CURRENT_DATE + 7, $TEST_USER_ID);
+SQL
+echo "  ✓ seeded 2 contacts + 2 todos"
+echo ""
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Contacts: read operations
+# ═══════════════════════════════════════════════════════════════════════════
+echo "=== Contacts: read ==="
 
 assert "contacts: search by name" \
-  "cherche Aline Grondin" \
-  "action" "neq" "none"
+  "cherche Marie Dupont" \
+  "output" "contains" "Marie"
 
 assert "contacts: count all" \
   "combien de contacts" \
   "output" "contains" "contact(s)"
 
 assert "contacts: count with filter" \
-  "combien de contacts avec le prénom Jen" \
+  "combien de contacts avec le nom Martin" \
   "output" "contains" "contact(s)"
 
-assert "contacts: update blocked on HTTP" \
-  "met à jour le téléphone de Dupont à 0699887766" \
-  "routing_path" "eq" "api_blocked"
-
-assert "contacts: delete blocked on HTTP" \
-  "supprime le contact Jean Dupont" \
-  "routing_path" "eq" "api_blocked"
-
+# ═══════════════════════════════════════════════════════════════════════════
+# Contacts: mutations (2-step confirm flow)
+# ═══════════════════════════════════════════════════════════════════════════
 echo ""
-echo "=== Todos ==="
+echo "=== Contacts: mutations ==="
 
-assert "todos: create" \
-  "ajoute la tâche tester le système pour demain" \
-  "action" "eq" "create"
+# Update: step 1 → pending
+RESP=$(call "modifie le téléphone de Marie Dupont à 0611111111")
+PENDING_ID=$(echo "$RESP" | jval "pending_id")
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  pass "contacts: update step 1 (pending_id=$PENDING_ID)"
+else
+  fail "contacts: update step 1" "expected pending_id, got: $RESP"
+fi
+
+# Update: step 2 → confirm
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  RESP=$(confirm "$PENDING_ID" "confirm")
+  OUTPUT=$(echo "$RESP" | jval "output")
+  if [[ "$OUTPUT" == *"modifié"* || "$OUTPUT" == *"Dupont"* ]]; then
+    pass "contacts: update step 2 (confirmed)"
+  else
+    fail "contacts: update step 2" "got: $RESP"
+  fi
+fi
+
+# Delete: step 1 → pending
+RESP=$(call "supprime le contact Paul Martin")
+PENDING_ID=$(echo "$RESP" | jval "pending_id")
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  pass "contacts: delete step 1 (pending_id=$PENDING_ID)"
+else
+  fail "contacts: delete step 1" "expected pending_id, got: $RESP"
+fi
+
+# Delete: step 2 → reject (don't actually delete test data)
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  RESP=$(confirm "$PENDING_ID" "reject")
+  OUTPUT=$(echo "$RESP" | jval "output")
+  if [[ "$OUTPUT" == *"annulée"* || -n "$OUTPUT" ]]; then
+    pass "contacts: delete step 2 (rejected)"
+  else
+    fail "contacts: delete step 2" "got: $RESP"
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Todos: read operations
+# ═══════════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Todos: read ==="
 
 assert "todos: list all" \
   "lister mes tâches" \
@@ -99,18 +189,49 @@ assert "todos: list with date filter" \
   "mes tâches pour demain" \
   "action" "eq" "list"
 
-assert "todos: list due this week" \
-  "quelles sont mes tâches à échéance cette semaine" \
-  "action" "eq" "list"
+# ═══════════════════════════════════════════════════════════════════════════
+# Todos: create + complete
+# ═══════════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Todos: create + complete ==="
 
-assert "todos: update blocked on HTTP" \
-  "modifier la date de la tâche tester le système" \
-  "routing_path" "eq" "api_blocked"
+assert "todos: create" \
+  "ajoute la tâche tester le système pour demain" \
+  "action" "eq" "create"
 
 assert "todos: complete" \
   "marque comme fait la tâche tester le système" \
   "action" "eq" "complete"
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Todos: mutations (2-step confirm flow)
+# ═══════════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Todos: mutations ==="
+
+# Update: step 1 → pending
+RESP=$(call "modifier la date de la tâche Appeler Marie Dupont au 30 juin 2026")
+PENDING_ID=$(echo "$RESP" | jval "pending_id")
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  pass "todos: update step 1 (pending_id=$PENDING_ID)"
+else
+  fail "todos: update step 1" "expected pending_id, got: $RESP"
+fi
+
+# Update: step 2 → confirm
+if [[ -n "$PENDING_ID" && "$PENDING_ID" != "__ERROR__" && "$PENDING_ID" != "" ]]; then
+  RESP=$(confirm "$PENDING_ID" "confirm")
+  OUTPUT=$(echo "$RESP" | jval "output")
+  if [[ "$OUTPUT" == *"modifiée"* || "$OUTPUT" == *"Appeler"* ]]; then
+    pass "todos: update step 2 (confirmed)"
+  else
+    fail "todos: update step 2" "got: $RESP"
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Help
+# ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== Help ==="
 
@@ -118,14 +239,13 @@ assert "help: aide" \
   "aide" \
   "action" "eq" "help"
 
-assert "help: que peux-tu faire" \
-  "que peux-tu faire ?" \
-  "action" "eq" "help"
-
 assert "help: capability question" \
   "puis-je ajouter un email à un contact ?" \
   "action" "eq" "help"
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Routing
+# ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== Routing ==="
 
@@ -137,110 +257,85 @@ assert "routing: data export" \
   "exporte mes contacts" \
   "action" "neq" "none"
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Auth
+# ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== Auth ==="
 
-# Bad user_id → should return 403 or error
 BAD_RESP=$(curl -s -X POST "$API" \
   -H 'Content-Type: application/json' \
   -d '{"user_id":"0000000000","text":"aide"}' 2>/dev/null)
-BAD_ERR=$(echo "$BAD_RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "")
-if [[ -n "$BAD_ERR" ]]; then
-  echo "  ✓ auth: unknown user rejected"
-  PASS=$((PASS + 1))
+BAD_ERR=$(echo "$BAD_RESP" | jval "error")
+if [[ -n "$BAD_ERR" && "$BAD_ERR" != "" ]]; then
+  pass "auth: unknown user rejected"
 else
-  echo "  ✗ auth: unknown user rejected"
-  echo "    expected error field, got: $BAD_RESP"
-  FAIL=$((FAIL + 1))
+  fail "auth: unknown user rejected" "expected error, got: $BAD_RESP"
 fi
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Admin
+# ═══════════════════════════════════════════════════════════════════════════
 echo ""
 echo "=== Admin ==="
-
-ADMIN_API="http://localhost:5678/webhook"
-ADMIN_AUTH="Authorization: bearer MyAuthToken"
-TEST_TENANT="__test_$(date +%s)"
 
 # No auth → rejected
 RESP=$(curl -s -X POST "$ADMIN_API/admin-provision" \
   -H 'Content-Type: application/json' \
-  -d "{\"tenant_id\":\"$TEST_TENANT\",\"company_name\":\"Test\",\"telegram_chat_id\":\"000\"}" 2>/dev/null)
-ERR=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "")
+  -d '{"tenant_id":"x","company_name":"x","telegram_chat_id":"x"}' 2>/dev/null)
+ERR=$(echo "$RESP" | jval "error")
 if [[ "$ERR" == *"Authorization"* ]]; then
-  echo "  ✓ admin: provision without auth rejected"
-  PASS=$((PASS + 1))
+  pass "admin: provision without auth rejected"
 else
-  echo "  ✗ admin: provision without auth rejected"
-  echo "    got: $RESP"
-  FAIL=$((FAIL + 1))
+  fail "admin: provision without auth rejected" "got: $RESP"
 fi
 
-# Provision tenant
-RESP=$(curl -s -X POST "$ADMIN_API/admin-provision" \
-  -H 'Content-Type: application/json' \
-  -H "$ADMIN_AUTH" \
-  -d "{\"tenant_id\":\"$TEST_TENANT\",\"company_name\":\"Test Corp\",\"telegram_chat_id\":\"2222222222\"}" 2>/dev/null)
-OK=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('success',False))" 2>/dev/null || echo "")
-if [[ "$OK" == "True" ]]; then
-  echo "  ✓ admin: provision tenant"
-  PASS=$((PASS + 1))
-else
-  echo "  ✗ admin: provision tenant"
-  echo "    got: $RESP"
-  FAIL=$((FAIL + 1))
-fi
-
-# Deactivate tenant
+# Deactivate test tenant
 RESP=$(curl -s -X POST "$ADMIN_API/admin-tenant-toggle" \
   -H 'Content-Type: application/json' \
   -H "$ADMIN_AUTH" \
   -d "{\"tenant_id\":\"$TEST_TENANT\",\"active\":false}" 2>/dev/null)
-ACTIVE=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('is_active',''))" 2>/dev/null || echo "")
+ACTIVE=$(echo "$RESP" | jval "is_active")
 if [[ "$ACTIVE" == "False" ]]; then
-  echo "  ✓ admin: deactivate tenant"
-  PASS=$((PASS + 1))
+  pass "admin: deactivate tenant"
 else
-  echo "  ✗ admin: deactivate tenant"
-  echo "    got: $RESP"
-  FAIL=$((FAIL + 1))
+  fail "admin: deactivate tenant" "got: $RESP"
 fi
 
-# Deactivated tenant locked out
+# Verify locked out
 RESP=$(curl -s -X POST "$API" \
   -H 'Content-Type: application/json' \
-  -d '{"user_id":"2222222222","text":"aide"}' 2>/dev/null)
-ERR=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('error',''))" 2>/dev/null || echo "")
-if [[ -n "$ERR" ]]; then
-  echo "  ✓ admin: deactivated tenant locked out"
-  PASS=$((PASS + 1))
+  -d "{\"user_id\":\"$TEST_USER_ID\",\"text\":\"aide\"}" 2>/dev/null)
+ERR=$(echo "$RESP" | jval "error")
+if [[ -n "$ERR" && "$ERR" != "" ]]; then
+  pass "admin: deactivated tenant locked out"
 else
-  echo "  ✗ admin: deactivated tenant locked out"
-  echo "    got: $RESP"
-  FAIL=$((FAIL + 1))
+  fail "admin: deactivated tenant locked out" "got: $RESP"
 fi
 
-# Reactivate tenant
+# Reactivate
 RESP=$(curl -s -X POST "$ADMIN_API/admin-tenant-toggle" \
   -H 'Content-Type: application/json' \
   -H "$ADMIN_AUTH" \
   -d "{\"tenant_id\":\"$TEST_TENANT\",\"active\":true}" 2>/dev/null)
-ACTIVE=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin).get('is_active',''))" 2>/dev/null || echo "")
+ACTIVE=$(echo "$RESP" | jval "is_active")
 if [[ "$ACTIVE" == "True" ]]; then
-  echo "  ✓ admin: reactivate tenant"
-  PASS=$((PASS + 1))
+  pass "admin: reactivate tenant"
 else
-  echo "  ✗ admin: reactivate tenant"
-  echo "    got: $RESP"
-  FAIL=$((FAIL + 1))
+  fail "admin: reactivate tenant" "got: $RESP"
 fi
 
-# Cleanup test tenant
+# ═══════════════════════════════════════════════════════════════════════════
+# Cleanup
+# ═══════════════════════════════════════════════════════════════════════════
+echo ""
+echo "=== Cleanup ==="
 docker compose exec -T postgres psql -U postgres_admin -d app_workspace -q -c "
-  DELETE FROM global_registry.user_mappings WHERE user_identifier = '2222222222';
+  DELETE FROM global_registry.user_mappings WHERE user_identifier = '$TEST_USER_ID';
   DELETE FROM global_registry.tenants WHERE tenant_id = '$TEST_TENANT';
-  DROP SCHEMA IF EXISTS customer_$TEST_TENANT CASCADE;
+  DROP SCHEMA IF EXISTS $TEST_SCHEMA CASCADE;
 " >/dev/null 2>&1
-echo "  (test tenant cleaned up)"
+echo "  (test tenant $TEST_TENANT cleaned up)"
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

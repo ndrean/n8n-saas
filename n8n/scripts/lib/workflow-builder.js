@@ -67,8 +67,8 @@ function createBuilder() {
     };
   }
 
-  function write(id, name, outPath) {
-    const wf = { id, name, nodes, connections, active: false, settings: { executionOrder: 'v1' }, pinData: {} };
+  function write(id, name, outPath, extraSettings = {}) {
+    const wf = { id, name, nodes, connections, active: false, settings: { executionOrder: 'v1', ...extraSettings }, pinData: {} };
     fs.writeFileSync(outPath, JSON.stringify(wf, null, 2));
     console.log(`wrote ${outPath}  (${nodes.length} nodes)`);
   }

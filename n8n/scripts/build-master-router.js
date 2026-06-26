@@ -17,7 +17,7 @@ const TELEGRAM  = { telegramApi: { id: 'EH5l7joevsd9xcwW', name: 'Telegram accou
 const MODULE_INPUT_SCHEMA = [
   'mode', 'tenant_schema', 'chat_id', 'log_id', 'processed_text',
   'proposed_params', 'pending_log_id', 'callback_query_id',
-  'workflow', 'action', 'params',
+  'workflow', 'action', 'params', 'channel',
 ].map(name => ({ id: name, displayName: name, type: 'string', required: false,
   defaultMatch: false, display: true, canBeUsedToMatch: true }));
 
@@ -88,7 +88,7 @@ node('Access Denied Message', 'n8n-nodes-base.telegram', 1.2, {
   chatId: "={{ $('Telegram Trigger').first().json.message.chat.id }}",
   text: '⚠️ Access Denied. Your account is not linked to any active business schema in our global registry. Please contact your system administrator.',
   additionalFields: {},
-}, [1072, 1312], {}, TELEGRAM);
+}, [1072, 1312], { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 }, TELEGRAM);
 
 node('Is Input Audio?', 'n8n-nodes-base.if', 2.3, {
   conditions: {
@@ -371,6 +371,7 @@ node('Execute Workflow: Dynamic Module', 'n8n-nodes-base.executeWorkflow', 1.2, 
       log_id:          "={{ $('SQL: Log & Load Registry').first().json.id }}",
       processed_text:  "={{ $('SQL: Log & Load Registry').first().json.processed_text }}",
       proposed_params: '', pending_log_id: '', callback_query_id: '',
+      channel:         "={{ $('SQL: Log & Load Registry').first().json.channel }}",
     },
     matchingColumns: [], schema: MODULE_INPUT_SCHEMA,
     attemptToConvertTypes: true, convertFieldsToString: true,
@@ -543,33 +544,11 @@ node('Code: Normalize HTTP Input', 'n8n-nodes-base.code', 2, { jsCode: src(funct
   } }];
 }) }, [1968, 1100]);
 
-// ── Block mutations on the HTTP channel ───────────────────────────────────
-// update/delete actions require a Telegram inline-keyboard callback to confirm.
-// The HTTP channel has no callback mechanism, so intercept before dispatch.
-node('IF: Is API Mutation?', 'n8n-nodes-base.if', 2.3, {
-  conditions: {
-    options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
-    conditions: [{ id: uid(),
-      leftValue: "={{ $('SQL: Log & Load Registry').first().json.channel === 'api' && ['update','delete'].includes($json.action) }}",
-      rightValue: true, operator: { type: 'boolean', operation: 'equals' } }],
-    combinator: 'and',
-  }, options: {},
-}, [5080, 1580]);
-
-node('Code: API Mutation Blocked', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
-  const j = $input.first().json;
-  return [{ json: {
-    output: "Les modifications et suppressions nécessitent une confirmation via Telegram et ne sont pas disponibles depuis l'API HTTP pour le moment.",
-    action: j.action, routing_path: 'api_blocked',
-    log_id: j.log_id, chat_id: j.chat_id, skip_finalize: false,
-  } }];
-}) }, [5320, 1700]);
-
 // ── Write result back to execution_logs (pass-through via RETURNING) ────────
 node('SQL: Finalize Log', 'n8n-nodes-base.postgres', 2.6, {
   operation: 'executeQuery',
-  query: "UPDATE {{ $('SQL: Log & Load Registry').first().json.tenant_schema }}.execution_logs\nSET output = $2, action = COALESCE(NULLIF($3,''), action), routing_path = COALESCE(NULLIF($4,''), routing_path),\n    module = COALESCE(NULLIF($5,''), module), completed_at = NOW()\nWHERE id = $1::uuid\nRETURNING $2 AS output, COALESCE(NULLIF($3,''), action) AS action, COALESCE(NULLIF($4,''), routing_path) AS routing_path, $6::text AS log_id, $7::bigint AS chat_id, $8::boolean AS skip_finalize",
-  options: { queryReplacement: "={{ [$json.log_id, $json.output || '', $json.action || '', $json.routing_path || '', $json.workflow || $json.action || '', $json.log_id, $json.chat_id, $json.skip_finalize || false] }}" },
+  query: "UPDATE {{ $('SQL: Log & Load Registry').first().json.tenant_schema }}.execution_logs\nSET output = $2, action = CASE WHEN $3 = 'pending' THEN action ELSE COALESCE(NULLIF($3,''), action) END, routing_path = COALESCE(NULLIF($4,''), routing_path),\n    module = COALESCE(NULLIF($5,''), module), completed_at = CASE WHEN $3 = 'pending' THEN NULL ELSE NOW() END\nWHERE id = $1::uuid\nRETURNING $2 AS output, action, routing_path, $6::text AS log_id, $7::bigint AS chat_id, $8::boolean AS skip_finalize, $9::text AS pending_id",
+  options: { queryReplacement: "={{ [$json.log_id, $json.output || '', $json.action || '', $json.routing_path || '', $json.workflow || $json.action || '', $json.log_id, $json.chat_id, $json.skip_finalize || false, $json.pending_id || ''] }}" },
 }, [5320, 1580], { continueOnFail: true }, PG_ROUTER);
 
 // ── API response (for HTTP path) vs Telegram reply (for Telegram path) ────
@@ -584,7 +563,7 @@ node('IF: Is API Channel?', 'n8n-nodes-base.if', 2.3, {
 
 node('Respond to Webhook', 'n8n-nodes-base.respondToWebhook', 1.1, {
   respondWith: 'json',
-  responseBody: '={{ JSON.stringify({ output: $json.output, action: $json.action, routing_path: $json.routing_path }) }}',
+  responseBody: '={{ JSON.stringify(Object.assign({ output: $json.output, action: $json.action, routing_path: $json.routing_path }, $json.pending_id ? { pending_id: $json.pending_id } : {})) }}',
   options: {},
 }, [5560, 1320]);
 
@@ -617,23 +596,45 @@ node('Execute Workflow: Finalize & Reply', 'n8n-nodes-base.executeWorkflow', 1.2
   options: {},
 }, [5800, 1480]);
 
-// ── Callback path ──────────────────────────────────────────────────────────
+// ── HTTP Confirm endpoint ──────────────────────────────────────────────────
+node('Webhook: Confirm', 'n8n-nodes-base.webhook', 1, {
+  httpMethod: 'POST',
+  path: 'crm-confirm',
+  responseMode: 'lastNode',
+  options: {},
+}, [100, 2400], { webhookId: 'c0nf1rm-4a5b-6c7d-8e9f-012345678901' });
+
+node('Code: Parse HTTP Confirm', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
+  const req = $input.first().json;
+  const body = req.body || {};
+  const userId = String(body.user_id || '').trim();
+  const pendingId = String(body.pending_id || '').trim();
+  const decision = String(body.decision || '').trim();
+
+  if (!userId || !pendingId || !decision) {
+    throw new Error('Missing required fields: user_id, pending_id, decision (confirm/reject)');
+  }
+
+  return [{ json: { decision, pending_id: pendingId, chat_id: userId, channel: 'api' } }];
+}) }, [320, 2400]);
+
+// ── Telegram Callback path ────────────────────────────────────────────────
 node('Code: Parse Callback', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
   const cb = $('Telegram Trigger').first().json.callback_query;
   const [decision, pending_id] = (cb.data || '').split(':');
-  return [{ json: { decision, pending_id, chat_id: cb.from.id } }];
+  return [{ json: { decision, pending_id, chat_id: cb.from.id, callback_query_id: cb.id, channel: 'text' } }];
 }) }, [384, 2048]);
 
 node('SQL: Lookup Tenant (Callback)', 'n8n-nodes-base.postgres', 2.6, {
   operation: 'executeQuery',
-  query: "SELECT t.schema_name FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
-  options: { queryReplacement: '={{ [ $json.chat_id.toString() ] }}' },
+  query: "SELECT t.schema_name, $1::bigint AS chat_id, $2::text AS pending_id, $3::text AS decision, $4::text AS callback_query_id, $5::text AS channel FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
+  options: { queryReplacement: '={{ [ $json.chat_id.toString(), $json.pending_id, $json.decision, $json.callback_query_id || "", $json.channel || "text" ] }}' },
 }, [576, 2048], {}, PG_ROUTER);
 
 node('SQL: Fetch Pending Action', 'n8n-nodes-base.postgres', 2.6, {
   operation: 'executeQuery',
-  query: "SELECT id, action, proposed_params, status, module, workflow_id, $2::text AS schema_name, $3::bigint AS chat_id, $4::text AS decision, $5::text AS callback_query_id FROM {{ $('SQL: Lookup Tenant (Callback)').first().json.schema_name }}.execution_logs WHERE id = $1::uuid LIMIT 1",
-  options: { queryReplacement: "={{ [ $('Code: Parse Callback').first().json.pending_id, $json.schema_name, $('Code: Parse Callback').first().json.chat_id, $('Code: Parse Callback').first().json.decision, $('Telegram Trigger').first().json.callback_query.id ] }}" },
+  query: "SELECT id, action, proposed_params, status, module, workflow_id, $2::text AS schema_name, $3::bigint AS chat_id, $4::text AS decision, $5::text AS callback_query_id, $6::text AS channel FROM {{ $json.schema_name }}.execution_logs WHERE id = $1::uuid LIMIT 1",
+  options: { queryReplacement: '={{ [ $json.pending_id, $json.schema_name, $json.chat_id, $json.decision, $json.callback_query_id, $json.channel ] }}' },
 }, [784, 2048], {}, PG_ROUTER);
 
 node('IF: Can Execute?', 'n8n-nodes-base.if', 2.3, {
@@ -707,9 +708,25 @@ node('Code: Prepare Callback Reply', 'n8n-nodes-base.code', 2, { jsCode: src(fun
   return [{ json: {
     chat_id:           j.chat_id           || pending.chat_id,
     output:            j.output            || '',
-    callback_query_id: j.callback_query_id || pending.callback_query_id,
+    action:            j.action            || pending.action || '',
+    callback_query_id: j.callback_query_id || pending.callback_query_id || '',
+    channel:           pending.channel     || 'text',
   } }];
 }) }, [1700, 2048]);
+
+node('IF: Callback Is API?', 'n8n-nodes-base.if', 2.3, {
+  conditions: {
+    options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+    conditions: [{ id: uid(), leftValue: '={{ $json.channel }}', rightValue: 'api',
+      operator: { type: 'string', operation: 'equals' } }],
+    combinator: 'and',
+  }, options: {},
+}, [1920, 2048]);
+
+node('Code: Confirm API Result', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
+  const j = $input.first().json;
+  return [{ json: { output: j.output, action: j.action } }];
+}) }, [2140, 1948]);
 
 node('HTTP: Send Callback Result', 'n8n-nodes-base.httpRequest', 4.4, {
   method: 'POST',
@@ -717,7 +734,7 @@ node('HTTP: Send Callback Result', 'n8n-nodes-base.httpRequest', 4.4, {
   sendBody: true, specifyBody: 'json',
   jsonBody: '={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.output }) }}',
   options: {},
-}, [1920, 1948]);
+}, [2140, 2148], { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 });
 
 node('HTTP: Answer Callback Query', 'n8n-nodes-base.httpRequest', 4.4, {
   method: 'POST',
@@ -725,7 +742,7 @@ node('HTTP: Answer Callback Query', 'n8n-nodes-base.httpRequest', 4.4, {
   sendBody: true, specifyBody: 'json',
   jsonBody: '={{ JSON.stringify({ callback_query_id: $json.callback_query_id }) }}',
   options: {},
-}, [1920, 2148]);
+}, [2140, 2348]);
 
 // ── Connections ────────────────────────────────────────────────────────────
 // HTTP path
@@ -763,24 +780,28 @@ conn('IF: Is Help?',               'IF: Workflow Found?',          1); // FALSE 
 conn('Code: Build Help Prompt',    'HTTP: Help (Mistral)');
 conn('HTTP: Help (Mistral)',       'Code: Parse Help Response');
 conn('Code: Parse Help Response',  'SQL: Finalize Log');
-conn('IF: Workflow Found?',        'IF: Is API Mutation?',              0); // found → check channel+action first
+conn('IF: Workflow Found?',        'Execute Workflow: Dynamic Module',  0); // found → dispatch
 conn('IF: Workflow Found?',        'HTTP: Classify (Mistral Large)',    1); // escalate
 conn('HTTP: Classify (Mistral Large)',   'Code: Parse Large Classification');
 conn('Code: Parse Large Classification', 'SQL: Update Log Tokens (Large)');
 conn('SQL: Update Log Tokens (Large)',   'IF: Large Found?');
-conn('IF: Large Found?',           'IF: Is API Mutation?',              0); // found → check channel+action first
+conn('IF: Large Found?',           'Execute Workflow: Dynamic Module',  0); // found → dispatch
 conn('IF: Large Found?',           'Code: Build None Message',         1); // give up
-conn('IF: Is API Mutation?',             'Code: API Mutation Blocked',       0); // TRUE  = api + update/delete → block
-conn('IF: Is API Mutation?',             'Execute Workflow: Dynamic Module', 1); // FALSE = not a blocked mutation → proceed
 conn('Execute Workflow: Dynamic Module', 'SQL: Finalize Log');
 conn('Code: Build None Message',         'SQL: Finalize Log');
-conn('Code: API Mutation Blocked',       'SQL: Finalize Log');
 conn('SQL: Finalize Log',                'IF: Is API Channel?');
 conn('IF: Is API Channel?',             'Respond to Webhook',                   0); // TRUE = api
 conn('IF: Is API Channel?',             'IF: Skip Finalize?',                   1); // FALSE = telegram
 conn('IF: Skip Finalize?',              'Execute Workflow: Finalize & Reply',   1);
 
-conn('Code: Parse Callback',            'SQL: Lookup Tenant (Callback)');
+// HTTP confirm path
+conn('Webhook: Confirm',               'Code: Parse HTTP Confirm');
+conn('Code: Parse HTTP Confirm',       'SQL: Lookup Tenant (Callback)');
+
+// Telegram callback path
+conn('Code: Parse Callback',           'SQL: Lookup Tenant (Callback)');
+
+// Shared callback/confirm handling
 conn('SQL: Lookup Tenant (Callback)',   'SQL: Fetch Pending Action');
 conn('SQL: Fetch Pending Action',       'IF: Can Execute?');
 conn('IF: Can Execute?',               'IF: Callback Workflow Found?',     0);
@@ -791,8 +812,12 @@ conn('Execute Workflow: Dynamic Resume',  'Code: Prepare Callback Reply');
 conn('Code: Unsupported Module Message',  'Code: Prepare Callback Reply');
 conn('Code: Build Non-Execute Message',   'SQL: Finalize Pending (Non-Execute)');
 conn('SQL: Finalize Pending (Non-Execute)', 'Code: Prepare Callback Reply');
-conn('Code: Prepare Callback Reply',    'HTTP: Send Callback Result');
-conn('Code: Prepare Callback Reply',    'HTTP: Answer Callback Query');
+conn('Code: Prepare Callback Reply',    'IF: Callback Is API?');
+conn('IF: Callback Is API?',            'Code: Confirm API Result',        0); // API → JSON response (lastNode mode)
+conn('IF: Callback Is API?',            'HTTP: Send Callback Result',      1); // Telegram → send message
+conn('HTTP: Send Callback Result',      'HTTP: Answer Callback Query');
 
 // ── Emit ───────────────────────────────────────────────────────────────────
-write('mAst3rIngestCRM01', 'Master: Ingest & Route', '/workflows/master-router.json');
+write('mAst3rIngestCRM01', 'Master: Ingest & Route', '/workflows/master-router.json', {
+  errorWorkflow: 'eH4nd1erCRM7x2Qp',
+});

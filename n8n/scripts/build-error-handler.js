@@ -62,7 +62,7 @@ node('Send Error Notice', 'n8n-nodes-base.telegram', 1.2, {
   chatId: '={{ $json.chat_id }}',
   text: '={{ $json.text }}',
   additionalFields: {},
-}, [980, 400], {}, TELEGRAM);
+}, [980, 400], { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 }, TELEGRAM);
 
 // ── Connections ────────────────────────────────────────────────────────────
 conn('Error Trigger',              'Code: Extract Error Context');

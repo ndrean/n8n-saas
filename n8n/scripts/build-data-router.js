@@ -15,7 +15,7 @@ node('Execute Workflow Trigger', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
     { name: 'mode' }, { name: 'tenant_schema' }, { name: 'chat_id' },
     { name: 'log_id' }, { name: 'processed_text' }, { name: 'proposed_params' },
     { name: 'pending_log_id' }, { name: 'callback_query_id' },
-    { name: 'workflow' }, { name: 'action' }, { name: 'params' },
+    { name: 'workflow' }, { name: 'action' }, { name: 'params' }, { name: 'channel' },
   ]},
 }, [400, 400]);
 
@@ -169,4 +169,6 @@ conn('SQL: Fetch Tenant Data',         'Code: Build Dump Message');
 conn('Code: Build Dump Message',       'Code: Build Module Result');
 
 // ── Emit ───────────────────────────────────────────────────────────────────
-write(WORKFLOW_ID, 'data-router', '/workflows/data-router.json');
+write(WORKFLOW_ID, 'data-router', '/workflows/data-router.json', {
+  errorWorkflow: 'eH4nd1erCRM7x2Qp',
+});

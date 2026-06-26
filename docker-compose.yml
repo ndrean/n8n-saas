@@ -7,8 +7,6 @@ volumes:
     driver: local
   n8n_storage:
     driver: local
-  # nocodb_storage:
-  #   driver: local
   whisper_cache:
     driver: local
   shared-workspace:
@@ -17,13 +15,33 @@ volumes:
     driver: local
   grafana_storage:
     driver: local
-
-
+  redis_storage:
+    driver: local
+  letsencrypt:
+    driver: local
 
 services:
-  # SERVICE POSTGRESQL (MULTI-TENANT ENGINE)
+  # ============================================================================
+  # Traefik (reverse proxy + TLS termination)
+  # ============================================================================
+  traefik:
+    image: traefik:v2.11
+    container_name: app-traefik
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - letsencrypt:/letsencrypt
+    networks:
+      - app-network
+
+  # ============================================================================
+  # PostgreSQL (multi-tenant engine)
+  # ============================================================================
   postgres:
-    # image: postgres:18-alpine
     image: pgvector/pgvector:pg18-bookworm
     container_name: app-postgres
     restart: unless-stopped
@@ -33,9 +51,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    # command: ["postgres", "-c", "log_statement=all"] 
     healthcheck:
-      # !! remove the `-c log_statement=all` in production
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
@@ -48,17 +64,36 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M     # PostgreSQL can cache more with headroom
+          memory: 512M
         reservations:
           memory: 128M
-    # PORTS ARE NOT EXPOSED TO THE INTERNET FOR SECURITY
 
+  # ============================================================================
+  # Redis (job queue for n8n queue mode)
+  # ============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: app-redis
+    restart: unless-stopped
+    volumes:
+      - redis_storage:/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # ============================================================================
+  # n8n (workflow automation)
+  # ============================================================================
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
     container_name: app-n8n
     restart: always
     ports:
-      - "127.0.0.1:5678:5678" # Bound to localhost. Layer Traefik/Nginx over this for HTTPS SSL.
+      - "127.0.0.1:5678:5678"
     environment:
       - DB_TYPE=postgresdb
       - DB_POSTGRESDB_HOST=postgres
@@ -66,10 +101,9 @@ services:
       - DB_POSTGRESDB_DATABASE=${POSTGRES_DB}
       - DB_POSTGRESDB_USER=${POSTGRES_USER}
       - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD}
-      # Security execution tweaks for custom script requirements
       - N8N_ENFORCE_SETTINGS_FILE_FOR_EVAL=false
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
-      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY} # <-- openssl rand -base64 32
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
       - WEBHOOK_URL=${WEBHOOK_URL}
       - OLLAMA_HOST=${OLLAMA_HOST}
       - OLLAMA_MODEL=${OLLAMA_MODEL}
@@ -87,30 +121,38 @@ services:
       - N8N_EXECUTIONS_DATA_SAVE_ON_SUCCESS=all
       - N8N_EXECUTIONS_DATA_PRUNE=true
       - N8N_EXECUTIONS_DATA_MAX_AGE=168
-
+    labels:
+      - "traefik.enable=true"
+      # Webhook routes only — blocks n8n UI from external access
+      - "traefik.http.routers.n8n-webhook.rule=Host(`${DOMAIN}`) && PathPrefix(`/webhook`)"
+      - "traefik.http.routers.n8n-webhook.entrypoints=websecure"
+      - "traefik.http.routers.n8n-webhook.tls=true"
+      - "traefik.http.services.n8n-webhook.loadbalancer.server.port=5678"
+      # n8n metrics for Prometheus (internal only, no Traefik route)
     volumes:
       - n8n_storage:/home/node/.n8n
-      # Mount a shared directory if your workflows need to parse local spreadsheets/PDFs
       - ./shared-workspace:/data
-      # Mount workflow JSON files (read/write so build scripts can output here directly)
       - ./n8n/workflows:/workflows
-      # Mount workflow build scripts (node build-todo-router.js, etc.)
       - ./n8n/scripts:/scripts
-      # Mount prompt templates (injected at build time into workflow jsCode)
       - ./n8n/prompts:/prompts:ro
     networks:
       - app-network
     deploy:
       resources:
         limits:
-          memory: 1.2G    # Allows startup spike
-          cpus: '0.8'      # Slightly more CPU for startup
+          memory: 1.2G
+          cpus: '0.8'
         reservations:
-          memory: 512M     # Guarantees baseline
+          memory: 512M
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
 
+  # ============================================================================
+  # Whisper ASR (speech-to-text)
+  # ============================================================================
   whisper-asr:
     image: fedirz/faster-whisper-server:latest-cpu
     container_name: whisper_api
@@ -119,7 +161,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       - WHISPER_MODEL=small
-      - WHISPER_LANG=fr # Forces faster execution for French audio messages. Remove for auto-detect.
+      - WHISPER_LANG=fr
     networks:
       - app-network
     volumes:
@@ -131,43 +173,19 @@ services:
       retries: 3
 
   # ============================================================================
-  # Ollama (model runner endpoint)
+  # Ollama (LLM engine — runs on host for GPU access, containerized on VPS)
   # ============================================================================
+  # Uncomment for VPS deployment (CPU-only). On macOS, run Ollama natively for Metal GPU.
   # ollama:
   #   image: ollama/ollama:latest
   #   container_name: app-ollama
   #   restart: unless-stopped
-  #   ports:
-  #     - "127.0.0.1:11434:11434"  # Only expose locally, n8n connects internally
   #   volumes:
   #     - ollama_storage:/root/.ollama
   #   networks:
   #     - app-network
   #   environment:
   #     - OLLAMA_HOST=0.0.0.0
-  #   command: >
-  #     sh -c "ollama pull qwen2.5:7b && 
-  #           ollama pull mxbai-embed-large && 
-  #           ollama serve"
-
-  # ============================================================================
-  # NOCODB (THE NO-CODE DATA VISUALIZATION DASHBOARD)
-  # ============================================================================
-  # nocodb:
-  #   image: nocodb/nocodb:latest
-  #   container_name: app-nocodb
-  #   restart: always
-  #   ports:
-  #     - "127.0.0.1:8080:8080" # Bound to localhost. Access via your domain proxy.
-  #   environment:
-  #     - NC_DB=pg://postgres:5432?u=postgres_admin&p=MySuperSecurePasswordHere&d=app_workspace
-  #   volumes:
-  #     - nocodb_storage:/usr/app/data
-  #   networks:
-  #     - app-network
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
 
   # ============================================================================
   # Prometheus (scrapes n8n /metrics)
@@ -196,6 +214,14 @@ services:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${ADMIN_TOKEN}
       - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=https://${DOMAIN}/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`${DOMAIN}`) && PathPrefix(`/grafana`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.routers.grafana.tls=true"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
     volumes:
       - grafana_storage:/var/lib/grafana
     networks:
@@ -203,4 +229,3 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-  

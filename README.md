@@ -34,6 +34,34 @@ Telegram and HTTP API entry points, workflow-as-code build system, tenant-isolat
                    └─────────────────────────┘
 ```
 
+```mermaid
+---
+config:
+  layout: elk
+---
+graph TB
+    subgraph containers["Docker Containers"]
+        n8n["n8n<br/>Workflow Automation"]
+        postgres["PostgreSQL<br/>Database"]
+        prometheus["Prometheus<br/>Metrics"]
+        grafana["Grafana<br/>Dashboards"]
+        whisper["Whisper ASR<br/>Speech Recognition"]
+        ollama["Ollama<br/>LLM Engine"]
+        traefik["Traefik<br/>Reverse Proxy"]
+    end
+    
+    traefik --> n8n
+    traefik --> grafana
+    n8n --> postgres
+    n8n --> whisper
+    n8n --> ollama
+    prometheus --> n8n
+    grafana --> prometheus
+    
+    classDef container stroke #818cf8,fill #eef2ff
+    class n8n,postgres,prometheus,grafana,whisper,ollama,traefik container
+```    
+
 ### Workflows (7 active)
 
 | ID | Name | Role |

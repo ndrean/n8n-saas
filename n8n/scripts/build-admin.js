@@ -184,4 +184,6 @@ conn('SQL: Toggle Tenant',        'Code: Build Toggle Response');
 conn('Code: Build Toggle Response', 'Respond: Toggle OK');
 
 // ── Emit ───────────────────────────────────────────────────────────────────
-write('adm1nPr0vCRM7q01', 'admin-provision', '/workflows/admin-provision.json');
+write('adm1nPr0vCRM7q01', 'admin-provision', '/workflows/admin-provision.json', {
+  errorWorkflow: 'eH4nd1erCRM7x2Qp',
+});

@@ -18,7 +18,7 @@
         -144,
         1600
       ],
-      "id": "3a307fa1-cb3e-4ccf-83c1-0ee32df82a10",
+      "id": "9ca3393f-0038-4e14-9074-cf5adb366117",
       "name": "Telegram Trigger",
       "webhookId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
       "credentials": {
@@ -39,7 +39,7 @@
           },
           "conditions": [
             {
-              "id": "e72fe4b4-d9d0-42fa-b02c-1a42bd2df0a2",
+              "id": "4a9a4fef-5f52-4d67-b5e4-a157cc6106e0",
               "leftValue": "={{ $json.callback_query ? 'callback' : 'message' }}",
               "rightValue": "callback",
               "operator": {
@@ -58,7 +58,7 @@
         160,
         1600
       ],
-      "id": "c2451ea7-7848-4ab7-bd15-0811c56c3e6c",
+      "id": "e8217d1b-2d2f-4a2c-8013-a36755a0975c",
       "name": "IF: Is Callback Query?"
     },
     {
@@ -75,7 +75,7 @@
         416,
         1584
       ],
-      "id": "3086d16b-43d9-43b3-b303-3a0b4236807b",
+      "id": "475ebb05-a9cc-46ab-b716-8dd2269db407",
       "name": "SQL: Lookup Tenant",
       "credentials": {
         "postgres": {
@@ -95,7 +95,7 @@
           },
           "conditions": [
             {
-              "id": "5167ba61-3b5b-4c01-a9ae-588b18eb15ec",
+              "id": "17eeac54-c852-49c1-a15d-d94383d2beee",
               "leftValue": "={{ $json.schema_name }}",
               "rightValue": "",
               "operator": {
@@ -115,7 +115,7 @@
         608,
         1584
       ],
-      "id": "69103a44-c73c-4ac7-8a90-9bf3fc036600",
+      "id": "1e5be4e8-6198-4236-9003-edbc686d4c97",
       "name": "IF: Tenant Found?"
     },
     {
@@ -130,8 +130,11 @@
         1072,
         1312
       ],
-      "id": "2a280da7-2769-454d-97f3-ec1622b463f9",
+      "id": "61744bb9-cae5-49bf-8647-ae668207b674",
       "name": "Access Denied Message",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
       "credentials": {
         "telegramApi": {
           "id": "EH5l7joevsd9xcwW",
@@ -150,7 +153,7 @@
           },
           "conditions": [
             {
-              "id": "dbc78921-82b6-4422-a08b-434fad7b4a6f",
+              "id": "d3a96ddc-fff0-453a-b49e-477b93f90fe9",
               "leftValue": "={{ $('Telegram Trigger').first().json.message.voice ? 'audio' : 'text' }}",
               "rightValue": "audio",
               "operator": {
@@ -169,7 +172,7 @@
         896,
         1600
       ],
-      "id": "dbf66c60-1bc5-4a1e-8603-5ce40a9ddb48",
+      "id": "60ae0f2c-417b-47a0-8790-1a161edbbfa2",
       "name": "Is Input Audio?"
     },
     {
@@ -192,7 +195,7 @@
         1232,
         1488
       ],
-      "id": "7597cdd7-bab5-48dd-936c-b4c54b75f44e",
+      "id": "9fe074b1-e355-4ec2-af17-2f918ee18d65",
       "name": "GET Audio path"
     },
     {
@@ -212,7 +215,7 @@
         1408,
         1488
       ],
-      "id": "55a0bfc5-cd35-41ac-91d3-20c386857f6b",
+      "id": "af982621-08c9-4212-9961-64f28626b8d2",
       "name": "Download File"
     },
     {
@@ -238,7 +241,7 @@
         1600,
         1488
       ],
-      "id": "0041e3bd-66e6-40b0-92b2-48217047c9e2",
+      "id": "71de7c21-7917-4a02-87af-22e4d4c760c0",
       "name": "Whisper Transcribe"
     },
     {
@@ -251,7 +254,7 @@
         1968,
         1600
       ],
-      "id": "482ce665-0d10-4563-a5b3-734e27a2f945",
+      "id": "66d4a68d-cbfe-4cef-b073-e775a458276a",
       "name": "Normalize Input"
     },
     {
@@ -268,7 +271,7 @@
         2192,
         1600
       ],
-      "id": "8e9687d5-14e7-4961-b9d3-3bf1a4d37e3b",
+      "id": "9f2259a6-487c-4128-a6f9-027f5c820f37",
       "name": "SQL: Log & Load Registry",
       "credentials": {
         "postgres": {
@@ -287,7 +290,7 @@
         2680,
         1600
       ],
-      "id": "5a23bee3-b5e3-4028-a17c-5f7b18864284",
+      "id": "c81d4e33-58ee-46ad-9d52-aa231c47f4d0",
       "name": "Code: Build Classification Prompt"
     },
     {
@@ -318,7 +321,7 @@
         2920,
         1600
       ],
-      "id": "9be7cadd-85e7-4850-9964-b93b6e2d806b",
+      "id": "491fe378-f5d8-4914-816d-0312fc52fba5",
       "name": "HTTP: Classify (Mistral)",
       "continueOnFail": true
     },
@@ -333,7 +336,7 @@
           },
           "conditions": [
             {
-              "id": "8f62bdcc-2b28-4c68-92ea-5ac9320a0f19",
+              "id": "37c2348d-fa38-45d9-b5c3-daee1f3dd869",
               "leftValue": "={{ !!$json.choices }}",
               "rightValue": true,
               "operator": {
@@ -352,7 +355,7 @@
         3160,
         1480
       ],
-      "id": "9daea8d4-57e0-4bec-8251-029f03a97d1a",
+      "id": "198b8005-27a6-495a-9751-46b2a5f2f8bc",
       "name": "IF: Mistral OK?"
     },
     {
@@ -379,7 +382,7 @@
         3160,
         1720
       ],
-      "id": "7ea14403-77a2-4dcc-8114-b1141f52225a",
+      "id": "8d03587d-ef77-4417-b4dd-d162608d9f6e",
       "name": "HTTP: Classify (Ollama)"
     },
     {
@@ -392,7 +395,7 @@
         3400,
         1480
       ],
-      "id": "28821577-3900-44b4-a362-6a1b87755761",
+      "id": "a447cec2-dafe-45b7-aa3a-4e505bb3af49",
       "name": "Code: Parse Classification"
     },
     {
@@ -409,7 +412,7 @@
         3640,
         1480
       ],
-      "id": "add36bed-7b95-4ce3-97c3-187cde6dc236",
+      "id": "fa8cd972-c21c-4b6a-974e-7553d1eca02f",
       "name": "SQL: Update Log Tokens",
       "credentials": {
         "postgres": {
@@ -429,7 +432,7 @@
           },
           "conditions": [
             {
-              "id": "e2d1becd-7d21-43df-9ab2-070f362972ec",
+              "id": "b30ab21c-f5a6-40d2-bc12-29593147baf5",
               "leftValue": "={{ !!$json.workflow_id }}",
               "rightValue": true,
               "operator": {
@@ -448,7 +451,7 @@
         3880,
         1480
       ],
-      "id": "41d94e26-17ce-41c5-8dac-48af64e35f6d",
+      "id": "62c8da97-7e71-4b52-9342-38922e6c7892",
       "name": "IF: Workflow Found?"
     },
     {
@@ -479,7 +482,7 @@
         4120,
         1680
       ],
-      "id": "cb970e9f-e2e0-40e0-beba-b569bbdece08",
+      "id": "6ae72eb1-aabb-4acb-906d-5ddf163f0397",
       "name": "HTTP: Classify (Mistral Large)"
     },
     {
@@ -492,7 +495,7 @@
         4360,
         1680
       ],
-      "id": "74e4efff-4f8d-4ce5-8dcc-772f55621889",
+      "id": "958e632f-829c-434b-9846-32a2e476310a",
       "name": "Code: Parse Large Classification"
     },
     {
@@ -509,7 +512,7 @@
         4600,
         1680
       ],
-      "id": "02666e67-0572-40aa-a45a-c625b575b7f0",
+      "id": "5e1ad707-65af-4464-ac64-3630f0dc5b41",
       "name": "SQL: Update Log Tokens (Large)",
       "credentials": {
         "postgres": {
@@ -529,7 +532,7 @@
           },
           "conditions": [
             {
-              "id": "69be2062-89a7-4739-b378-bd94d8d9b1a4",
+              "id": "ef96fffb-83fe-4896-8dbb-5b1b8722a60a",
               "leftValue": "={{ !!$json.workflow_id }}",
               "rightValue": true,
               "operator": {
@@ -548,7 +551,7 @@
         4840,
         1680
       ],
-      "id": "7fcfc5ea-badd-4e84-b9f7-3cb168673cf6",
+      "id": "e5f1ff06-acbf-4808-8472-1690e2cd924f",
       "name": "IF: Large Found?"
     },
     {
@@ -572,7 +575,8 @@
             "processed_text": "={{ $('SQL: Log & Load Registry').first().json.processed_text }}",
             "proposed_params": "",
             "pending_log_id": "",
-            "callback_query_id": ""
+            "callback_query_id": "",
+            "channel": "={{ $('SQL: Log & Load Registry').first().json.channel }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -674,6 +678,15 @@
               "defaultMatch": false,
               "display": true,
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
             }
           ],
           "attemptToConvertTypes": true,
@@ -687,7 +700,7 @@
         5080,
         1480
       ],
-      "id": "bbb740c6-ebff-4b65-996b-902ef9af1a29",
+      "id": "86ebff24-7c96-4761-9f8f-bdc0705cc32b",
       "name": "Execute Workflow: Dynamic Module"
     },
     {
@@ -700,7 +713,7 @@
         5080,
         1720
       ],
-      "id": "e3b21107-0143-4eae-956c-e51539bf1b09",
+      "id": "6a11cd60-8a22-4249-aba5-c3dc8290600e",
       "name": "Code: Build None Message"
     },
     {
@@ -714,7 +727,7 @@
           },
           "conditions": [
             {
-              "id": "4aa02858-dc8a-4629-a2eb-6f592ae83dea",
+              "id": "5369c9e5-97b6-428f-b4fd-9d5f0b5f3e9a",
               "leftValue": "={{ $json.workflow }}",
               "rightValue": "help",
               "operator": {
@@ -733,7 +746,7 @@
         3640,
         1320
       ],
-      "id": "c1d7fc55-72d6-40ec-ab58-ea4f149b95cb",
+      "id": "0ce54bfd-5d8c-448b-a977-f6cd3c9183f3",
       "name": "IF: Is Help?"
     },
     {
@@ -746,7 +759,7 @@
         3880,
         1200
       ],
-      "id": "1d96d9bd-5538-42d7-b1bd-5426b6048644",
+      "id": "08eca3fc-6eab-4828-9fde-8c2074749dce",
       "name": "Code: Build Help Prompt"
     },
     {
@@ -777,7 +790,7 @@
         4120,
         1200
       ],
-      "id": "26a32dda-7109-4590-8f9a-b28457d71019",
+      "id": "f860608e-ba58-482e-9efa-a5dc87f6c1c7",
       "name": "HTTP: Help (Mistral)"
     },
     {
@@ -790,7 +803,7 @@
         4360,
         1200
       ],
-      "id": "d59b6f4e-5c63-4398-a4a3-d5450f5a5503",
+      "id": "b7515265-f3d4-4c1e-9328-09acef2547e8",
       "name": "Code: Parse Help Response"
     },
     {
@@ -806,7 +819,7 @@
         -144,
         1100
       ],
-      "id": "9eee9d73-5810-4e85-a69a-eb164d9979cc",
+      "id": "6a586831-fcb8-4c28-a330-1238f04e6a80",
       "name": "Webhook Trigger",
       "webhookId": "c3d4e5f6-a7b8-4901-cdef-012345678901"
     },
@@ -820,7 +833,7 @@
         160,
         1100
       ],
-      "id": "5f6208e0-2a0e-488b-814a-03f77fc63852",
+      "id": "b955822b-ce05-469d-9ca6-028e44a10cb6",
       "name": "Code: Validate Request (HTTP)"
     },
     {
@@ -837,7 +850,7 @@
         416,
         1100
       ],
-      "id": "48966467-d882-4db5-8124-9cc2b211a617",
+      "id": "5fb2f86f-b56d-451c-bbac-8710282f5e42",
       "name": "SQL: Lookup Tenant (HTTP)",
       "credentials": {
         "postgres": {
@@ -857,7 +870,7 @@
           },
           "conditions": [
             {
-              "id": "529499e6-e2f5-4b6f-b1f6-ea7d8d8f3887",
+              "id": "e0a845f8-da3b-4454-b967-6e69e1b33586",
               "leftValue": "={{ !!$json.schema_name }}",
               "rightValue": true,
               "operator": {
@@ -876,7 +889,7 @@
         608,
         1100
       ],
-      "id": "abb13f4a-4e0a-4300-9dd5-1db9fb253857",
+      "id": "df309c00-bc69-4ef4-b9ca-32293d332463",
       "name": "IF: Tenant Found? (HTTP)"
     },
     {
@@ -893,7 +906,7 @@
         800,
         940
       ],
-      "id": "a4d7e94b-5268-4405-97f8-530f9bdbe65e",
+      "id": "d4fce9f3-82c6-407b-baa8-4e75762c334c",
       "name": "Respond: No Tenant"
     },
     {
@@ -906,61 +919,15 @@
         1968,
         1100
       ],
-      "id": "91515169-fc00-4ddf-8ed6-fbb32450f283",
+      "id": "ff811e1d-f376-4305-987b-28a2f397c17f",
       "name": "Code: Normalize HTTP Input"
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "3218312a-f5e9-43fc-a202-a5c6091f1ccd",
-              "leftValue": "={{ $('SQL: Log & Load Registry').first().json.channel === 'api' && ['update','delete'].includes($json.action) }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.3,
-      "position": [
-        5080,
-        1580
-      ],
-      "id": "05ab8ee9-909f-4cf4-b1ee-3cdc5396494e",
-      "name": "IF: Is API Mutation?"
-    },
-    {
-      "parameters": {
-        "jsCode": "const j = $input.first().json;\n  return [{ json: {\n    output: \"Les modifications et suppressions nécessitent une confirmation via Telegram et ne sont pas disponibles depuis l'API HTTP pour le moment.\",\n    action: j.action, routing_path: 'api_blocked',\n    log_id: j.log_id, chat_id: j.chat_id, skip_finalize: false,\n  } }];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        5320,
-        1700
-      ],
-      "id": "ad13466d-24df-4abc-afb6-0f26a997f048",
-      "name": "Code: API Mutation Blocked"
-    },
-    {
-      "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE {{ $('SQL: Log & Load Registry').first().json.tenant_schema }}.execution_logs\nSET output = $2, action = COALESCE(NULLIF($3,''), action), routing_path = COALESCE(NULLIF($4,''), routing_path),\n    module = COALESCE(NULLIF($5,''), module), completed_at = NOW()\nWHERE id = $1::uuid\nRETURNING $2 AS output, COALESCE(NULLIF($3,''), action) AS action, COALESCE(NULLIF($4,''), routing_path) AS routing_path, $6::text AS log_id, $7::bigint AS chat_id, $8::boolean AS skip_finalize",
+        "query": "UPDATE {{ $('SQL: Log & Load Registry').first().json.tenant_schema }}.execution_logs\nSET output = $2, action = CASE WHEN $3 = 'pending' THEN action ELSE COALESCE(NULLIF($3,''), action) END, routing_path = COALESCE(NULLIF($4,''), routing_path),\n    module = COALESCE(NULLIF($5,''), module), completed_at = CASE WHEN $3 = 'pending' THEN NULL ELSE NOW() END\nWHERE id = $1::uuid\nRETURNING $2 AS output, action, routing_path, $6::text AS log_id, $7::bigint AS chat_id, $8::boolean AS skip_finalize, $9::text AS pending_id",
         "options": {
-          "queryReplacement": "={{ [$json.log_id, $json.output || '', $json.action || '', $json.routing_path || '', $json.workflow || $json.action || '', $json.log_id, $json.chat_id, $json.skip_finalize || false] }}"
+          "queryReplacement": "={{ [$json.log_id, $json.output || '', $json.action || '', $json.routing_path || '', $json.workflow || $json.action || '', $json.log_id, $json.chat_id, $json.skip_finalize || false, $json.pending_id || ''] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -969,7 +936,7 @@
         5320,
         1580
       ],
-      "id": "1587a26c-eae4-40e6-bfa5-34fc3e22e0fe",
+      "id": "d7158c80-ee0b-4ac6-9603-d82c16c281f2",
       "name": "SQL: Finalize Log",
       "continueOnFail": true,
       "credentials": {
@@ -990,7 +957,7 @@
           },
           "conditions": [
             {
-              "id": "dba505c6-e3ab-43a4-83c0-aeca337a0bdb",
+              "id": "926979a7-a7f1-4c33-ab2d-c6dcf1e67db3",
               "leftValue": "={{ $('SQL: Log & Load Registry').first().json.channel }}",
               "rightValue": "api",
               "operator": {
@@ -1009,13 +976,13 @@
         5320,
         1480
       ],
-      "id": "0aa6b6ad-d502-4dbc-98c2-8a2678d16ed3",
+      "id": "de431419-61d1-4ed6-9de0-2adb26ac31a9",
       "name": "IF: Is API Channel?"
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ output: $json.output, action: $json.action, routing_path: $json.routing_path }) }}",
+        "responseBody": "={{ JSON.stringify(Object.assign({ output: $json.output, action: $json.action, routing_path: $json.routing_path }, $json.pending_id ? { pending_id: $json.pending_id } : {})) }}",
         "options": {}
       },
       "type": "n8n-nodes-base.respondToWebhook",
@@ -1024,7 +991,7 @@
         5560,
         1320
       ],
-      "id": "bfbb234f-b2bf-4a61-be94-a495aa44a01f",
+      "id": "c9a5779e-4b4d-48fd-bab6-ae56986980e1",
       "name": "Respond to Webhook"
     },
     {
@@ -1057,7 +1024,7 @@
         5560,
         1580
       ],
-      "id": "e8f9f62f-f07b-42a4-aa8f-7b1d80d1fd6a",
+      "id": "cde57178-4edf-4a6b-a6f0-e6be3a617007",
       "name": "IF: Skip Finalize?"
     },
     {
@@ -1092,12 +1059,42 @@
         5800,
         1480
       ],
-      "id": "00f12de4-8282-40d8-9de7-0da2e938d361",
+      "id": "c890b6fc-6baa-4aa2-bfec-e0dd25820afa",
       "name": "Execute Workflow: Finalize & Reply"
     },
     {
       "parameters": {
-        "jsCode": "const cb = $('Telegram Trigger').first().json.callback_query;\n  const [decision, pending_id] = (cb.data || '').split(':');\n  return [{ json: { decision, pending_id, chat_id: cb.from.id } }];"
+        "httpMethod": "POST",
+        "path": "crm-confirm",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        2400
+      ],
+      "id": "19447b3a-85bf-403a-8acd-5a7cb40ee48c",
+      "name": "Webhook: Confirm",
+      "webhookId": "c0nf1rm-4a5b-6c7d-8e9f-012345678901"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $input.first().json;\n  const body = req.body || {};\n  const userId = String(body.user_id || '').trim();\n  const pendingId = String(body.pending_id || '').trim();\n  const decision = String(body.decision || '').trim();\n\n  if (!userId || !pendingId || !decision) {\n    throw new Error('Missing required fields: user_id, pending_id, decision (confirm/reject)');\n  }\n\n  return [{ json: { decision, pending_id: pendingId, chat_id: userId, channel: 'api' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        2400
+      ],
+      "id": "09b321c0-356b-442b-9a8c-ac9da4b81106",
+      "name": "Code: Parse HTTP Confirm"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cb = $('Telegram Trigger').first().json.callback_query;\n  const [decision, pending_id] = (cb.data || '').split(':');\n  return [{ json: { decision, pending_id, chat_id: cb.from.id, callback_query_id: cb.id, channel: 'text' } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1105,15 +1102,15 @@
         384,
         2048
       ],
-      "id": "a9de4111-d5ba-47cc-be99-16da00810940",
+      "id": "c852f58c-61b8-4d5c-b9f6-c664edb1fdb7",
       "name": "Code: Parse Callback"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT t.schema_name FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
+        "query": "SELECT t.schema_name, $1::bigint AS chat_id, $2::text AS pending_id, $3::text AS decision, $4::text AS callback_query_id, $5::text AS channel FROM global_registry.tenants t JOIN global_registry.user_mappings m ON t.tenant_id = m.tenant_id WHERE m.user_identifier = $1 AND t.is_active = TRUE LIMIT 1",
         "options": {
-          "queryReplacement": "={{ [ $json.chat_id.toString() ] }}"
+          "queryReplacement": "={{ [ $json.chat_id.toString(), $json.pending_id, $json.decision, $json.callback_query_id || \"\", $json.channel || \"text\" ] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1122,7 +1119,7 @@
         576,
         2048
       ],
-      "id": "e2978e9e-6847-478e-9166-abfaa112a041",
+      "id": "8b5674fb-70fa-4d8f-91b6-fa96fbb01323",
       "name": "SQL: Lookup Tenant (Callback)",
       "credentials": {
         "postgres": {
@@ -1134,9 +1131,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT id, action, proposed_params, status, module, workflow_id, $2::text AS schema_name, $3::bigint AS chat_id, $4::text AS decision, $5::text AS callback_query_id FROM {{ $('SQL: Lookup Tenant (Callback)').first().json.schema_name }}.execution_logs WHERE id = $1::uuid LIMIT 1",
+        "query": "SELECT id, action, proposed_params, status, module, workflow_id, $2::text AS schema_name, $3::bigint AS chat_id, $4::text AS decision, $5::text AS callback_query_id, $6::text AS channel FROM {{ $json.schema_name }}.execution_logs WHERE id = $1::uuid LIMIT 1",
         "options": {
-          "queryReplacement": "={{ [ $('Code: Parse Callback').first().json.pending_id, $json.schema_name, $('Code: Parse Callback').first().json.chat_id, $('Code: Parse Callback').first().json.decision, $('Telegram Trigger').first().json.callback_query.id ] }}"
+          "queryReplacement": "={{ [ $json.pending_id, $json.schema_name, $json.chat_id, $json.decision, $json.callback_query_id, $json.channel ] }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1145,7 +1142,7 @@
         784,
         2048
       ],
-      "id": "5669bbac-6b3f-4bbe-af9f-3fb88ee1ac39",
+      "id": "264dfb2e-4459-4b67-a579-27c59f473c39",
       "name": "SQL: Fetch Pending Action",
       "credentials": {
         "postgres": {
@@ -1165,7 +1162,7 @@
           },
           "conditions": [
             {
-              "id": "83d6ea0c-3068-4e87-8f58-20da327af555",
+              "id": "4852a53c-2fa1-4640-843c-f8fea2124ba3",
               "leftValue": "={{ $json.status === 'pending' && $json.decision === 'confirm' }}",
               "rightValue": true,
               "operator": {
@@ -1184,7 +1181,7 @@
         992,
         2048
       ],
-      "id": "470a78db-490f-481a-94a6-8287b5f9a21a",
+      "id": "2741e8a4-288d-4afb-9054-01b18d50c108",
       "name": "IF: Can Execute?"
     },
     {
@@ -1198,7 +1195,7 @@
           },
           "conditions": [
             {
-              "id": "3ec0c04e-10c4-49c9-801c-ee59692fb6dd",
+              "id": "c1f1efea-142e-47d4-bef1-46ab9c918a8a",
               "leftValue": "={{ !!$json.workflow_id }}",
               "rightValue": true,
               "operator": {
@@ -1217,7 +1214,7 @@
         1200,
         1936
       ],
-      "id": "01db1169-23d4-45a6-8eb9-c78d03bf4f31",
+      "id": "3444a79c-524a-4811-a1a4-b23669281292",
       "name": "IF: Callback Workflow Found?"
     },
     {
@@ -1343,6 +1340,15 @@
               "defaultMatch": false,
               "display": true,
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "type": "string",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true
             }
           ],
           "attemptToConvertTypes": true,
@@ -1356,7 +1362,7 @@
         1440,
         1888
       ],
-      "id": "89365ab3-83de-413a-a13b-829dbc0fa6ab",
+      "id": "1ea03550-a297-4f4e-a1fa-5223b8e79a44",
       "name": "Execute Workflow: Dynamic Resume"
     },
     {
@@ -1369,7 +1375,7 @@
         1440,
         2048
       ],
-      "id": "3abcf145-d857-4d03-b2e9-426d40a59452",
+      "id": "6e4b7088-2744-4c87-8e4a-065b13555335",
       "name": "Code: Unsupported Module Message"
     },
     {
@@ -1382,7 +1388,7 @@
         1200,
         2128
       ],
-      "id": "87a85fd5-cbe8-40d2-9b69-44ee28a9b4f8",
+      "id": "daa8061c-b3e8-4e85-8d9f-620ba217762e",
       "name": "Code: Build Non-Execute Message"
     },
     {
@@ -1399,7 +1405,7 @@
         1440,
         2250
       ],
-      "id": "ff103f9e-c13e-4826-ad1e-7bd8a03b8ac7",
+      "id": "a141f1dc-66f2-480e-a367-20d090e2a063",
       "name": "SQL: Finalize Pending (Non-Execute)",
       "credentials": {
         "postgres": {
@@ -1410,7 +1416,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const j = $input.first().json;\n  const pending = $('SQL: Fetch Pending Action').first().json;\n  return [{ json: {\n    chat_id:           j.chat_id           || pending.chat_id,\n    output:            j.output            || '',\n    callback_query_id: j.callback_query_id || pending.callback_query_id,\n  } }];"
+        "jsCode": "const j = $input.first().json;\n  const pending = $('SQL: Fetch Pending Action').first().json;\n  return [{ json: {\n    chat_id:           j.chat_id           || pending.chat_id,\n    output:            j.output            || '',\n    action:            j.action            || pending.action || '',\n    callback_query_id: j.callback_query_id || pending.callback_query_id || '',\n    channel:           pending.channel     || 'text',\n  } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1418,8 +1424,54 @@
         1700,
         2048
       ],
-      "id": "0f4a1e99-ed40-458b-b164-5046a6c7844d",
+      "id": "957a501b-9dba-47d6-99c6-790f9f1342ff",
       "name": "Code: Prepare Callback Reply"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96338575-1551-4529-bda1-10154475961c",
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "api",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        2048
+      ],
+      "id": "4226e7b1-5aa5-4dd0-b48c-5081995d096e",
+      "name": "IF: Callback Is API?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\n  return [{ json: { output: j.output, action: j.action } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        1948
+      ],
+      "id": "1fc953f0-99d9-410b-bde0-51714cb185e6",
+      "name": "Code: Confirm API Result"
     },
     {
       "parameters": {
@@ -1433,11 +1485,14 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1920,
-        1948
+        2140,
+        2148
       ],
-      "id": "682176e8-ff5f-4226-a2ef-ec8aaf04047a",
-      "name": "HTTP: Send Callback Result"
+      "id": "8293b91c-7ef0-4a10-8104-323163dfd4cf",
+      "name": "HTTP: Send Callback Result",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
@@ -1451,10 +1506,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1920,
-        2148
+        2140,
+        2348
       ],
-      "id": "831ed99c-32e1-46ab-8863-57ff9af9da05",
+      "id": "d190d3f0-920f-4b87-9a23-0d152b9652cb",
       "name": "HTTP: Answer Callback Query"
     }
   ],
@@ -1780,7 +1835,7 @@
       "main": [
         [
           {
-            "node": "IF: Is API Mutation?",
+            "node": "Execute Workflow: Dynamic Module",
             "type": "main",
             "index": 0
           }
@@ -1831,7 +1886,7 @@
       "main": [
         [
           {
-            "node": "IF: Is API Mutation?",
+            "node": "Execute Workflow: Dynamic Module",
             "type": "main",
             "index": 0
           }
@@ -1839,24 +1894,6 @@
         [
           {
             "node": "Code: Build None Message",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "IF: Is API Mutation?": {
-      "main": [
-        [
-          {
-            "node": "Code: API Mutation Blocked",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Execute Workflow: Dynamic Module",
             "type": "main",
             "index": 0
           }
@@ -1875,17 +1912,6 @@
       ]
     },
     "Code: Build None Message": {
-      "main": [
-        [
-          {
-            "node": "SQL: Finalize Log",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Code: API Mutation Blocked": {
       "main": [
         [
           {
@@ -1931,6 +1957,28 @@
         [
           {
             "node": "Execute Workflow: Finalize & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Confirm": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse HTTP Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse HTTP Confirm": {
+      "main": [
+        [
+          {
+            "node": "SQL: Lookup Tenant (Callback)",
             "type": "main",
             "index": 0
           }
@@ -2054,10 +2102,34 @@
       "main": [
         [
           {
+            "node": "IF: Callback Is API?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Callback Is API?": {
+      "main": [
+        [
+          {
+            "node": "Code: Confirm API Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "HTTP: Send Callback Result",
             "type": "main",
             "index": 0
-          },
+          }
+        ]
+      ]
+    },
+    "HTTP: Send Callback Result": {
+      "main": [
+        [
           {
             "node": "HTTP: Answer Callback Query",
             "type": "main",
@@ -2069,7 +2141,8 @@
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "eH4nd1erCRM7x2Qp"
   },
   "pinData": {}
 }

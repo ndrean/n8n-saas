@@ -16,7 +16,7 @@ node('Execute Workflow Trigger', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
     { name: 'mode' }, { name: 'tenant_schema' }, { name: 'chat_id' },
     { name: 'log_id' }, { name: 'processed_text' }, { name: 'proposed_params' },
     { name: 'pending_log_id' }, { name: 'callback_query_id' },
-    { name: 'workflow' }, { name: 'action' }, { name: 'params' },
+    { name: 'workflow' }, { name: 'action' }, { name: 'params' }, { name: 'channel' },
   ]},
 }, [-200, 400]);
 
@@ -88,7 +88,7 @@ node('Code: Delete Success Message', 'n8n-nodes-base.code', 2, { jsCode: src(fun
 
 node('SQL: Finalize Pending (Confirmed)', 'n8n-nodes-base.postgres', 2.6, {
   operation: 'executeQuery',
-  query: "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, $4::bigint AS callback_query_id;",
+  query: "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, NULLIF($4,'')::bigint AS callback_query_id;",
   options: { queryReplacement: "={{ [ $('Code: Prepare Execution from Pending').first().json.pending_log_id, $json.output, $('Code: Prepare Execution from Pending').first().json.chat_id, $('Code: Prepare Execution from Pending').first().json.callback_query_id ] }}" },
 }, [1120, 200], {}, PG_ROUTER);
 
@@ -266,6 +266,26 @@ node('SQL: Stage Pending Action', 'n8n-nodes-base.postgres', 2.6, {
   options: { queryReplacement: "={{ [ $('Execute Workflow Trigger').first().json.log_id, JSON.stringify($json.proposed_params), $json.proposed_params.action, $json.confirm_text, $json.chat_id ] }}" },
 }, [2000, 340], {}, PG_ROUTER);
 
+node('IF: Confirm Channel?', 'n8n-nodes-base.if', 2.3, {
+  conditions: {
+    options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+    conditions: [{ id: uid(), leftValue: "={{ $('Execute Workflow Trigger').first().json.channel }}", rightValue: 'api',
+      operator: { type: 'string', operation: 'equals' } }],
+    combinator: 'and',
+  }, options: {},
+}, [2220, 340]);
+
+node('Code: Build API Pending Response', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
+  const j = $input.first().json;
+  return [{ json: {
+    output: j.confirm_text,
+    pending_id: j.id,
+    action: 'pending',
+    routing_path: 'pending_confirmation',
+    log_id: j.id, chat_id: j.chat_id, skip_finalize: true,
+  } }];
+}) }, [2440, 240]);
+
 node('Code: Build Confirmation Payload', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
   const j = $input.first().json;
   return [{ json: {
@@ -277,7 +297,7 @@ node('Code: Build Confirmation Payload', 'n8n-nodes-base.code', 2, { jsCode: src
       ]]
     }
   } }];
-}) }, [2220, 340]);
+}) }, [2440, 440]);
 
 node('HTTP: Send Confirmation', 'n8n-nodes-base.httpRequest', 4.4, {
   method: 'POST',
@@ -285,7 +305,7 @@ node('HTTP: Send Confirmation', 'n8n-nodes-base.httpRequest', 4.4, {
   sendBody: true, specifyBody: 'json',
   jsonBody: '={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.text, reply_markup: $json.reply_markup }) }}',
   options: {},
-}, [2440, 340], {}, TELEGRAM);
+}, [2660, 440], { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 }, TELEGRAM);
 
 // ── Create path ────────────────────────────────────────────────────────────
 node('Code: Expand New Contacts', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
@@ -413,13 +433,15 @@ node('Code: Build Module Result', 'n8n-nodes-base.code', 2, { jsCode: src(functi
   const j = $input.first().json;
   const trigger = $('Execute Workflow Trigger').first().json;
   const skip_finalize = (typeof j.output === 'undefined');
-  return [{ json: {
+  const result = {
     output:        j.output || '',
     action:        j.action || 'other',
     routing_path:  j.routing_path || 'deterministic',
     log_id:        j.log_id || trigger.log_id || null,
     skip_finalize,
-  } }];
+  };
+  if (j.pending_id) result.pending_id = j.pending_id;
+  return [{ json: result }];
 }) }, [2660, 500]);
 
 // ── Connections ────────────────────────────────────────────────────────────
@@ -460,7 +482,10 @@ conn('IF: Has Update Fields?',          'Code: No Fields To Update Message',    
 conn('Code: No Fields To Update Message', 'Code: Build Module Result');
 conn('Code: Stage Update Params',       'SQL: Stage Pending Action');
 conn('Code: Stage Delete Params',       'SQL: Stage Pending Action');
-conn('SQL: Stage Pending Action',       'Code: Build Confirmation Payload');
+conn('SQL: Stage Pending Action',       'IF: Confirm Channel?');
+conn('IF: Confirm Channel?',           'Code: Build API Pending Response',  0); // API
+conn('IF: Confirm Channel?',           'Code: Build Confirmation Payload',  1); // Telegram
+conn('Code: Build API Pending Response', 'Code: Build Module Result');
 conn('Code: Build Confirmation Payload', 'HTTP: Send Confirmation');
 conn('HTTP: Send Confirmation',         'Code: Build Module Result');
 
@@ -483,4 +508,6 @@ conn('Code: Build Count Result',        'Code: Build Module Result');
 conn('Code: Build None Message',        'Code: Build Module Result');
 
 // ── Emit ───────────────────────────────────────────────────────────────────
-write('cNtRoutrNL2SQL01', 'contact-router-nl2sql', '/workflows/contact-router-nl2sql.json');
+write('cNtRoutrNL2SQL01', 'contact-router-nl2sql', '/workflows/contact-router-nl2sql.json', {
+  errorWorkflow: 'eH4nd1erCRM7x2Qp',
+});

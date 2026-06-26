@@ -15,7 +15,7 @@ node('Execute Workflow Trigger', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
     { name: 'mode' }, { name: 'tenant_schema' }, { name: 'chat_id' },
     { name: 'log_id' }, { name: 'processed_text' }, { name: 'proposed_params' },
     { name: 'pending_log_id' }, { name: 'callback_query_id' },
-    { name: 'workflow' }, { name: 'action' }, { name: 'params' },
+    { name: 'workflow' }, { name: 'action' }, { name: 'params' }, { name: 'channel' },
   ]},
 }, [400, 400]);
 
@@ -62,7 +62,7 @@ node('Code: Update Success Message', 'n8n-nodes-base.code', 2, { jsCode: src(fun
 
 node('SQL: Finalize Pending (Confirmed)', 'n8n-nodes-base.postgres', 2.6, {
   operation: 'executeQuery',
-  query: "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, $4::bigint AS callback_query_id;",
+  query: "UPDATE {{ $('Code: Prepare Execution from Pending').first().json.tenant_schema }}.execution_logs\nSET status = 'confirmed', summary = $2\nWHERE id = $1::uuid\nRETURNING id, $2 AS output, $3::bigint AS chat_id, NULLIF($4,'')::bigint AS callback_query_id;",
   options: { queryReplacement: "={{ [ $('Code: Prepare Execution from Pending').first().json.pending_log_id, $json.output, $('Code: Prepare Execution from Pending').first().json.chat_id, $('Code: Prepare Execution from Pending').first().json.callback_query_id ] }}" },
 }, [1480, 0], {}, PG_ROUTER);
 
@@ -388,6 +388,26 @@ node('SQL: Stage Pending Action (Todo)', 'n8n-nodes-base.postgres', 2.6, {
   options: { queryReplacement: "={{ [ $('Execute Workflow Trigger').first().json.log_id, JSON.stringify($json.proposed_params), $json.proposed_params.action, $json.confirm_text, $json.chat_id ] }}" },
 }, [2360, 1020], {}, PG_ROUTER);
 
+node('IF: Confirm Channel (Todo)?', 'n8n-nodes-base.if', 2.3, {
+  conditions: {
+    options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+    conditions: [{ id: uid(), leftValue: "={{ $('Execute Workflow Trigger').first().json.channel }}", rightValue: 'api',
+      operator: { type: 'string', operation: 'equals' } }],
+    combinator: 'and',
+  }, options: {},
+}, [2360, 1120]);
+
+node('Code: Build API Pending Response (Todo)', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
+  const j = $input.first().json;
+  return [{ json: {
+    output: j.confirm_text,
+    pending_id: j.id,
+    action: 'pending',
+    routing_path: 'pending_confirmation',
+    log_id: j.id, chat_id: j.chat_id, skip_finalize: true,
+  } }];
+}) }, [2580, 920]);
+
 node('Code: Build Confirmation Payload (Todo)', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
   const j = $input.first().json;
   return [{ json: {
@@ -410,7 +430,7 @@ node('HTTP: Send Confirmation (Todo)', 'n8n-nodes-base.httpRequest', 4.2, {
   specifyBody: 'json',
   jsonBody: '={{ JSON.stringify({ chat_id: $json.chat_id, text: $json.text, reply_markup: $json.reply_markup }) }}',
   options: {},
-}, [2800, 1020]);
+}, [2800, 1020], { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 });
 
 node('Code: Build Pending Result (Todo)', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
   const ctx = $('Code: Parse Classification Input').first().json;
@@ -433,14 +453,16 @@ node('Code: Build None Message', 'n8n-nodes-base.code', 2, { jsCode: src(functio
 // ── Final output ───────────────────────────────────────────────────────────
 node('Code: Build Module Result', 'n8n-nodes-base.code', 2, { jsCode: src(function () {
   const input = $input.first().json;
-  return [{ json: {
+  const result = {
     output:        input.output || '',
     action:        input.action || 'other',
     routing_path:  input.routing_path || 'deterministic',
     log_id:        input.log_id || null,
     chat_id:       input.chat_id || null,
     skip_finalize: input.skip_finalize || false,
-  } }];
+  };
+  if (input.pending_id) result.pending_id = input.pending_id;
+  return [{ json: result }];
 }) }, [2000, 560]);
 
 // ── Connections ────────────────────────────────────────────────────────────
@@ -495,7 +517,10 @@ conn('IF: Has Update Fields (Todo)?',           'Code: Stage Todo Update Params'
 conn('IF: Has Update Fields (Todo)?',           'Code: No Fields To Update (Todo)',    1); // FALSE
 conn('Code: No Fields To Update (Todo)',        'Code: Build Module Result');
 conn('Code: Stage Todo Update Params',          'SQL: Stage Pending Action (Todo)');
-conn('SQL: Stage Pending Action (Todo)',        'Code: Build Confirmation Payload (Todo)');
+conn('SQL: Stage Pending Action (Todo)',        'IF: Confirm Channel (Todo)?');
+conn('IF: Confirm Channel (Todo)?',             'Code: Build API Pending Response (Todo)',  0); // API
+conn('IF: Confirm Channel (Todo)?',             'Code: Build Confirmation Payload (Todo)',  1); // Telegram
+conn('Code: Build API Pending Response (Todo)', 'Code: Build Module Result');
 conn('Code: Build Confirmation Payload (Todo)', 'HTTP: Send Confirmation (Todo)');
 conn('HTTP: Send Confirmation (Todo)',          'Code: Build Pending Result (Todo)');
 conn('Code: Build Pending Result (Todo)',       'Code: Build Module Result');
@@ -503,4 +528,6 @@ conn('Code: Build Pending Result (Todo)',       'Code: Build Module Result');
 conn('Code: Build None Message',        'Code: Build Module Result');
 
 // ── Emit ───────────────────────────────────────────────────────────────────
-write('t0d0R0ut3rCRM7q1', 'todo-router', '/workflows/todo-router.json');
+write('t0d0R0ut3rCRM7q1', 'todo-router', '/workflows/todo-router.json', {
+  errorWorkflow: 'eH4nd1erCRM7x2Qp',
+});
